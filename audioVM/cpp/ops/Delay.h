@@ -314,7 +314,7 @@ private:
 // but feeds the delayed signal back through an allpass section in place.
 class Allpass : public Operator {
 public:
-    enum In { Input, TimeSeconds, SplitFreq, GainLo, GainHi, DampLo, DampHi, Coefficient, MaxSeconds, NumInputs };
+    enum In { Input, TimeSeconds, SplitFreq, GainLo, GainHi, DampLo, DampHi, Feedback, MaxSeconds, NumInputs };
     enum Out { Output, NumOutputs };
 
     Allpass() : mState(std::make_shared<FilterDelay>()) {}
@@ -323,7 +323,7 @@ public:
         return dir == Port::In ? NumInputs : NumOutputs;
     }
     std::string getPortName(Port::Dir dir, int index) override {
-        static const cStr inputs[] = {"input", "time", "cutoff", "gain", "gain hi", "damp", "damp hi", "coefficient", "max"};
+        static const cStr inputs[] = {"input", "time", "cutoff", "gain", "gain hi", "damp", "damp hi", "feedback", "max"};
         static const cStr outputs[] = {"output"};
         return dir == Port::In ? inputs[index] : outputs[index];
     }
@@ -352,9 +352,7 @@ public:
             throw std::runtime_error("allpass was not configured");
         }
         const float lagT = ins[TimeSeconds].value();
-        const float lagSamples = std::clamp(lagT * mSamplerate,
-                                            mBlockSize + 2.f,
-                                            mMaxSamples - 1.f);
+        const float lagSamples = std::clamp(lagT * mSamplerate,  mBlockSize + 2.f, mMaxSamples - 1.f);
 
         float gainLo = ins[GainLo].valueOrDefault(1.f) * Delay::fastNegExp(lagT * ins[DampLo].valueOrDefault(0.f));
         float gainHi = 0.f;
@@ -364,7 +362,7 @@ public:
         }
         FilterDelay::FilterDesign filter(gainLo, gainHi, ins[SplitFreq].valueOrDefault(1e6f) / mSamplerate);
 
-        mState->allpassBlock(ins[Input].data(), outs[Output].data(), N, lagSamples, filter, ins[Coefficient].valueOrDefault(-.618f));
+        mState->allpassBlock(ins[Input].data(), outs[Output].data(), N, lagSamples, filter, ins[Feedback].valueOrDefault(-.618f));
     }
     void reset() override { mState->reset(); }
 
