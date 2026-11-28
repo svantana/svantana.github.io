@@ -10,7 +10,27 @@
 using namespace AudioVM;
 
 struct AudioIn : public FullRateOp {
-    int getNumPorts(Port::Dir dir) override { return (dir == Port::Out) ? 1 : 0; }
+    static constexpr int MaxChannels = 8;
+    int mChannels = 1;
+    int getNumPorts(Port::Dir dir) override { return (dir == Port::In) ? 1 : 1; }
+    std::string getPortName(Port::Dir dir, int) override {
+        return dir == Port::In ? "channels" : "output";
+    }
+    Port::Rate getPortRate(Port::Dir dir, int) override {
+        return dir == Port::In ? Port::Block : Port::Full;
+    }
+    int maxNumChannels() const override { return MaxChannels; }
+    void setNumChannels(float channels) {
+        if (!std::isfinite(channels) || channels < 1 || channels > MaxChannels ||
+            std::floor(channels) != channels) {
+            throw std::runtime_error("audioIn channels must be an integer between 1 and " +
+                                     std::to_string(MaxChannels));
+        }
+        mChannels = static_cast<int>(channels);
+    }
+    void configureOutputs(const std::vector<Buffer>&, std::vector<Buffer>& out) override {
+        out[0].numChannels = mChannels;
+    }
     void process(Buffer *i, Buffer *o, int N) override {}
 };
 struct AudioOut : public FullRateOp {

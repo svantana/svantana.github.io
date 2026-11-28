@@ -212,6 +212,16 @@ int Processor::addOperator(std::string operatorId, std::vector<int> inputIds) {
     entry.op = std::move(op);
     entry.op->mSamplerate = mSamplerate;
     entry.op->mBlockSize = mBlockSize;
+    if (auto* audioIn = dynamic_cast<AudioIn*>(entry.op.get()); audioIn != nullptr) {
+        if (!inputIds.empty() && inputIds[0] >= 0) {
+            const Entry& source = mProgram.list[inputIds[0] / OpSpacing];
+            const auto* channels = dynamic_cast<const ConstOp*>(source.op.get());
+            if (channels == nullptr) {
+                throw std::runtime_error("audioIn channels must be a constant");
+            }
+            audioIn->setNumChannels(channels->mValue);
+        }
+    }
     entry.mInputIds = inputIds;
 
     const int numIns = entry.op->getNumPorts(Port::In);
@@ -247,6 +257,9 @@ int Processor::addOperator(std::string operatorId, std::vector<int> inputIds) {
         const int numSamples = entry.op->getOutputNumSamples(output, mBlockSize, entry.mInputs);
         entry.mOutputs[output] = Buffer(nullptr, numSamples);
         entry.mOutputs[output].capacityChannels = channelCapacity;
+    }
+    if (dynamic_cast<AudioIn*>(entry.op.get()) != nullptr) {
+        entry.op->configureOutputs(entry.mInputs, entry.mOutputs);
     }
     return entry.mIndex;
 }
@@ -1631,9 +1644,14 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
 
         for (int n = 0; n < (int)mProgram.mAudioInIds.size(); n++) {
             int id = mProgram.mAudioInIds[n];
-            for (int ch = 0; ch < mNumInputChannels && inBufs; ch++) {
-                float *dst = mProgram.list[id/OpSpacing].mOutputs[id%OpSpacing].dataWrap(ch);
-                const float *src = &inBufs[ch][ioPos];
+            Buffer& input = mProgram.list[id/OpSpacing].mOutputs[id%OpSpacing];
+            for (int ch = 0; ch < input.numChannels; ch++) {
+                float *dst = input.data(ch);
+                if (!inBufs || mNumInputChannels == 0) {
+                    std::fill_n(dst, blockSize, 0.f);
+                    continue;
+                }
+                const float *src = &inBufs[std::min(ch, mNumInputChannels - 1)][ioPos];
                 std::memcpy(dst, src, static_cast<size_t>(blockSize) * sizeof(float));
             }
         }

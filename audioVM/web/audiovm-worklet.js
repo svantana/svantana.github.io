@@ -36,6 +36,7 @@ class AudioVMProcessor extends AudioWorkletProcessor {
     this.outputPointer = 0;
     this.heap = null;
     this.blockSize = 128;
+    this.inputChannels = 2;
     this.outputChannels = 2;
     // Some AudioWorklet implementations do not expose performance. Use the
     // best available clock and average measurements over multiple callbacks.
@@ -93,7 +94,7 @@ class AudioVMProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'status', message: 'Configuring AudioVM…' });
         if (this.processor) this.wasm._audiovm_destroy(this.processor);
         this.processor = this.wasm._audiovm_create();
-        this.wasm._audiovm_setup(this.processor, sampleRate, 1, this.outputChannels, this.blockSize);
+        this.wasm._audiovm_setup(this.processor, sampleRate, this.inputChannels, this.outputChannels, this.blockSize);
         const jsonPointer = this.writeString(message.json);
         const loaded = this.wasm._audiovm_load_from_json(this.processor, jsonPointer);
         this.wasm._free(jsonPointer);
@@ -101,7 +102,7 @@ class AudioVMProcessor extends AudioWorkletProcessor {
           const message = this.readString(this.wasm._audiovm_get_last_error());
           throw new Error(message || 'AudioVM rejected the patch.');
         }
-        this.inputPointer = this.wasm._malloc(this.blockSize * 4);
+        this.inputPointer = this.wasm._malloc(this.blockSize * this.inputChannels * 4);
         this.outputPointer = this.wasm._malloc(this.blockSize * this.outputChannels * 4);
         this.heap = new Float32Array(this.wasm.HEAPU8.buffer);
         this.port.postMessage({ type: 'loaded', requestId: message.requestId, sampleRate, blockSize: this.blockSize,
@@ -136,14 +137,13 @@ class AudioVMProcessor extends AudioWorkletProcessor {
     if (heap.buffer !== this.wasm.HEAPU8.buffer) {
       heap = this.heap = new Float32Array(this.wasm.HEAPU8.buffer);
     }
-    const inputOffset = this.inputPointer >> 2;
-    if (input[0] && input[0].length === frames) {
-      heap.set(input[0], inputOffset);
-    } else {
+    for (let channel = 0; channel < this.inputChannels; ++channel) {
+      const inputOffset = (this.inputPointer >> 2) + channel * frames;
+      const source = input[channel] || input[0];
       heap.fill(0, inputOffset, inputOffset + frames);
-      if (input[0]) heap.set(input[0], inputOffset);
+      if (source) heap.set(source.subarray(0, frames), inputOffset);
     }
-    this.wasm._audiovm_process(this.processor, this.inputPointer, this.outputPointer, frames, 1, this.outputChannels);
+    this.wasm._audiovm_process(this.processor, this.inputPointer, this.outputPointer, frames, this.inputChannels, this.outputChannels);
     for (let channel = 0; channel < output.length; ++channel) {
       const offset = (this.outputPointer >> 2) + channel * frames;
       output[channel].set(heap.subarray(offset, offset + frames));

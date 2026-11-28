@@ -192,6 +192,7 @@
           <option value="sweep">1 s sine sweep</option>
           <option value="impulse">Impulse</option>
           <option value="noise-burst">Noise burst</option>
+          <option value="noise-burst-pan">Noise burst pan</option>
           <option value="tones">Tones</option>
         </select>
         <div id="audio-input-volume" class="numbox" role="slider" tabindex="0" aria-label="Input volume"></div>
@@ -813,7 +814,7 @@
       audioNode = new AudioWorkletNode(audioContext, 'audiovm-processor', {
         numberOfInputs: 1,
         numberOfOutputs: 1,
-        channelCount: 1,
+        channelCount: 2,
         channelCountMode: 'explicit',
         outputChannelCount: [outputChannels],
       });
@@ -1176,14 +1177,20 @@
     const makeInputBuffer = () => {
       const type = audioInputSource.value;
       const toneFrequencies = [55, 110, 220, 440, 880, 1760, 3520, 7040];
-      const frames = audioContext.sampleRate * (type === 'tones' ? toneFrequencies.length / 2 : 1);
-      const buffer = audioContext.createBuffer(1, frames, audioContext.sampleRate);
+      const frames = audioContext.sampleRate * (type === 'tones' ? toneFrequencies.length / 2 : type === 'noise-burst-pan' ? 4 : 1);
+      const buffer = audioContext.createBuffer(type === 'noise-burst-pan' ? 2 : 1, frames, audioContext.sampleRate);
       const samples = buffer.getChannelData(0);
+      const right = type === 'noise-burst-pan' ? buffer.getChannelData(1) : null;
       const sampleRate = audioContext.sampleRate;
       let phase = 0;
       for (let frame = 0; frame < frames; frame++) {
         if (type === 'impulse') samples[frame] = frame === 0 ? 1 : 0;
-        else if (type === 'noise-burst') samples[frame] = frame < sampleRate * 0.1 ? Math.random() * 2 - 1 : 0;
+        else if (type === 'noise-burst' || type === 'noise-burst-pan') {
+          const burst = Math.floor(frame / sampleRate);
+          const noise = frame % sampleRate < sampleRate * 0.1 ? Math.random() * 2 - 1 : 0;
+          samples[frame] = burst === 1 ? 0 : noise;
+          if (right) right[frame] = burst === 0 ? 0 : burst === 3 ? -noise : noise;
+        }
         else if (type === 'noise') samples[frame] = Math.random() * 2 - 1;
         else if (type === 'tones') {
           const toneFrames = frames / toneFrequencies.length;

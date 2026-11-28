@@ -128,7 +128,8 @@ For `filterBP`, set `compensate` above zero to divide the input by `Q`
 when `Q` is below 1, giving approximately unity gain at the specified
 frequency at low frequencies. At `Q` of 1 or above, or
 when `compensate` is zero or negative, the normal response is used.
-Other operators and the browser input do not yet automatically preserve
+Set `audioIn`'s `channels` input to retain up to eight host input channels;
+otherwise it is mono. Other operators do not yet automatically preserve
 multichannel signals.
 
 Writable buffers are mono by default; `vm.op("buffer", {"channels": 2})`
