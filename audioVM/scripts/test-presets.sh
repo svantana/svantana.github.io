@@ -6,10 +6,8 @@ temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/audiovm-presets.XXXXXX")"
 trap 'rm -rf "$temp_dir"' EXIT
 cd "$project_dir"
 
-# Keep a single wall-clock seed for this whole run so a failing fuzz case can
-# be repeated by passing the printed value to the preset test binary.
-random_seed="$(date +%s)"
-sample_rate=$((40000 + random_seed % 10001))
+# Keep the seed and selected sample rate so a failing fuzz case can be repeated.
+read -r random_seed sample_rate < <(python3 -c 'import random, secrets; seed = secrets.randbits(32); print(seed, random.Random(seed).randint(30000, 60000))')
 printf 'Random seed: %s\n' "$random_seed"
 printf 'Sample rate: %s Hz\n' "$sample_rate"
 

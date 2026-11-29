@@ -16,8 +16,9 @@ namespace {
 
 constexpr int kChannels = 2;
 constexpr int kBlockSize = 32;
-constexpr int kMinSampleRate = 40000;
-constexpr int kMaxSampleRate = 50000;
+constexpr int kMinSampleRate = 30000;
+constexpr int kMaxSampleRate = 60000;
+constexpr int kRealtimeReferenceSampleRate = 44100;
 constexpr int kRenderSeconds = 30;
 constexpr int kNotesPerSecond = 10;
 constexpr float kInputFrequency = 440.f;
@@ -69,7 +70,7 @@ uint32_t seedFor(const std::string& text) {
 
 int main(int argc, char* argv[]) {
     const std::string presetName = argc >= 2 ? argv[1] : "<stdin>";
-    const uint32_t runSeed = argc >= 3 ? static_cast<uint32_t>(std::stoul(argv[2])) : 0u;
+    const uint32_t runSeed = argc >= 3 ? static_cast<uint32_t>(std::stoul(argv[2])) : std::random_device{}();
     std::mt19937 sampleRateRandom(runSeed);
     const int sampleRate = argc >= 4
         ? std::stoi(argv[3])
@@ -100,7 +101,7 @@ int main(int argc, char* argv[]) {
         }
         const size_t numOperations = programIt->second.get<picojson::array>().size();
 
-        // The script provides a wall-clock seed. Mix in the preset JSON so
+        // Mix the run seed with the preset JSON so
         // every preset has a distinct, reproducible fuzz stream for that run.
         std::mt19937 random(seedFor(json) ^ runSeed);
         AudioVM::Processor processor;
@@ -161,8 +162,12 @@ int main(int argc, char* argv[]) {
             std::cerr << presetName << ": produced only silence during randomized MIDI sequence\n";
             return 1;
         }
-        const double renderedSeconds = static_cast<double>(inputSample) / sampleRate;
-        const double realtimeFactor = processingTime.count() / renderedSeconds;
+        // Express processing time relative to a fixed frame rate, rather than
+        // the randomized test rate, so RT measurements are comparable between
+        // runs.
+        const double referenceSeconds = static_cast<double>(inputSample)
+            / kRealtimeReferenceSampleRate;
+        const double realtimeFactor = processingTime.count() / referenceSeconds;
         std::cout << numOperations << '\t' << numControls << '\t' << peak << '\t'
                   << (1'000'000 * realtimeFactor) << '\n';
     } catch (const std::exception& error) {

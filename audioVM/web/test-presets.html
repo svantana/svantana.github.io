@@ -48,7 +48,9 @@
     import { PythonPatchRunner } from './python-runner.js';
     import createAudioVM from './audiovm.js';
 
-    const sampleRate = 48000;
+    const minSampleRate = 30000;
+    const maxSampleRate = 60000;
+    const realtimeReferenceSampleRate = 44100;
     const channels = 2;
     const blockSize = 32;
     const renderSeconds = 30;
@@ -106,7 +108,7 @@
       setCell(row, 4, `${average('realtime').toFixed(4)}%`);
     };
 
-    async function testPreset(name, row, seed) {
+    async function testPreset(name, row, seed, sampleRate) {
       row.dataset.state = 'running';
       setCell(row, 4, 'running');
       const sourceUrl = new URL(name, new URL('./presets/', import.meta.url));
@@ -175,15 +177,16 @@
           inputSample += frames;
           if (++blocksSincePaint === 1024) {
             blocksSincePaint = 0;
-            setCell(row, 4, `${(100 * processingMilliseconds / (1000 * inputSample / sampleRate)).toFixed(3)}%`);
+            setCell(row, 4, `${(100 * processingMilliseconds / (1000 * inputSample / realtimeReferenceSampleRate)).toFixed(3)}%`);
             await waitForPaint();
           }
         }
         if (peak < 1e-6) throw new Error('Produced only silence during randomized MIDI sequence');
         setCell(row, 3, peak.toFixed(4));
-        setCell(row, 4, `${(100 * processingMilliseconds / (1000 * renderSeconds)).toFixed(4)}%`);
+        const referenceMilliseconds = 1000 * inputSample / realtimeReferenceSampleRate;
+        setCell(row, 4, `${(100 * processingMilliseconds / referenceMilliseconds).toFixed(4)}%`);
         delete row.dataset.state;
-        return { ops, controls, peak, realtime: 100 * processingMilliseconds / (1000 * renderSeconds) };
+        return { ops, controls, peak, realtime: 100 * processingMilliseconds / referenceMilliseconds };
       } finally {
         if (jsonPointer) wasm._free(jsonPointer);
         if (inputPointer) wasm._free(inputPointer);
@@ -195,14 +198,15 @@
     async function run() {
       runButton.disabled = true;
       results.replaceChildren();
-      const seed = Date.now() >>> 0;
-      status.textContent = `Running ${presets.length} presets (seed ${seed})…`;
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      const sampleRate = minSampleRate + Math.floor(randomGenerator(seed)() * (maxSampleRate - minSampleRate + 1));
+      status.textContent = `Running ${presets.length} presets at ${(sampleRate / 1000).toFixed(1)} kHz (seed ${seed})…`;
       let failures = 0;
       const measurements = [];
       for (let index = 0; index < presets.length; index++) {
         const row = addRow(presets[index]);
         try {
-          measurements.push(await testPreset(presets[index], row, (seed + index) >>> 0));
+          measurements.push(await testPreset(presets[index], row, (seed + index) >>> 0, sampleRate));
         } catch (cause) {
           failures++;
           row.dataset.state = 'error';
