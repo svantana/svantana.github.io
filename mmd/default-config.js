@@ -16,7 +16,7 @@ export const DEFAULT_CONFIGS = [
         { label: "E", x: 0.4, interaction: "momentary", audio: { note: 52 } },
         { label: "G", x: 1.2, interaction: "momentary", audio: { note: 55 } }
       ],
-      labels: [{ text: "Silver Box", x: -1.2, y: 0.85, fontsize: 24, material: { color: "#000" } }],
+      labels: [{ text: "silverbox", x: -1.2, y: 0.85, fontsize: 24, material: { color: "#000" } }],
       surface: {
         z: -0.05,
         material: { color: "rgb(255, 179, 245)" },
@@ -27,6 +27,11 @@ export const DEFAULT_CONFIGS = [
         circles: { color: "#fff", count: 14, size: 26, spread: 3, seed: 1337 },
       },
       spotlight: [{x: 0, y: -2, z: 3, color: "#fff", intensity: 1, shadowRadius: 5}],
+      render: {
+        material: "standard", pixelRatio: 2.0, shadows: true, shadowMapSize: 2048,
+        softboxShadowCount: 2, detailShadows: true,
+        continuous: false, showFps: true,
+      },
       physics: { dropHeight: 0, tilt: { x: 0, y: 0, z: 0 } }
     }
   },
@@ -93,14 +98,9 @@ export const DEFAULT_CONFIGS = [
       },
       spotlight: [{x: 0, y: -2, z: 3, color: "#fff", intensity: 1, shadowRadius: 5}],
       render: {
-        material: "standard",
-        pixelRatio: 2.0,
-        shadows: true,
-        shadowMapSize: 2048,
-        softboxShadowCount: 2,
-        detailShadows: true,
-        continuous: false,
-        showFps: true,
+        material: "standard", pixelRatio: 2.0, shadows: true, shadowMapSize: 2048,
+        softboxShadowCount: 2, detailShadows: true,
+        continuous: false, showFps: true,
       },
       physics: {
         dropHeight: 0.0,
