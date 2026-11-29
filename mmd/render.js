@@ -175,6 +175,7 @@ function applyKnobValue(control, value){
   control.value = v;
   control.capGroup.rotation.z = -THREE.MathUtils.degToRad((v - 0.5) * KNOB_SWEEP_DEG);
   storeControlValue(control, 'value', v);
+  emitControl(control, v);
 }
 
 function applySliderValue(control, value){
@@ -182,6 +183,11 @@ function applySliderValue(control, value){
   control.value = v;
   control.capGroup.position.y = (v - 0.5) * control.travel;
   storeControlValue(control, 'value', v);
+  emitControl(control, v);
+}
+
+function emitControl(control, value){
+  window.dispatchEvent(new CustomEvent('mmd-control', { detail: { kind: control.kind, index: control.configIndex, value } }));
 }
 
 function applyButtonPressed(control, pressed){
@@ -298,7 +304,9 @@ dom.addEventListener('mousedown', e => {
     controlPress.startY = e.clientY;
     controlPress.startValue = activeControl.value;
     if (activeControl.kind === 'button'){
-      toggleButton(activeControl); // latch on press, like hardware
+      if (activeControl.momentary) applyButtonPressed(activeControl, true);
+      else toggleButton(activeControl);
+      emitControl(activeControl, activeControl.pressed ? 1 : 0);
       scheduleRender();
     }
     // Sliders hold their value until the pointer actually moves.
@@ -309,9 +317,23 @@ dom.addEventListener('mousedown', e => {
 });
 
 window.addEventListener('mouseup', () => {
+  if (activeControl?.momentary && activeControl.pressed){
+    applyButtonPressed(activeControl, false);
+    emitControl(activeControl, 0);
+    scheduleRender();
+  }
   activeControl = null;
   dragging = false;
   refreshCursor();
+});
+window.addEventListener('blur', () => {
+  if (activeControl?.momentary && activeControl.pressed){
+    applyButtonPressed(activeControl, false);
+    emitControl(activeControl, 0);
+    scheduleRender();
+  }
+  activeControl = null;
+  dragging = false;
 });
 
 dom.addEventListener('mousemove', e => {
@@ -708,7 +730,7 @@ function makeButton(btn, depth){
   const roundedness = Math.max(0, Math.min(1, num(btn.roundedness, 0.4)));
 
   const capGroup = new THREE.Group();
-  const buttonInfo = { kind: 'button', pressed: false, travel, capGroup, configIndex: btn.buttonIndex };
+  const buttonInfo = { kind: 'button', pressed: false, travel, capGroup, configIndex: btn.buttonIndex, momentary: btn.interaction === 'momentary' };
 
   // Cap geometry params, needed up front: the bevel flares a lip at the cap's
   // base that is bevelSize wider than the shape itself, and that lip — not the
@@ -1381,7 +1403,7 @@ function resolveArray(raw, extrapolateKeys = ['x', 'y']){
         } else {
           resolved[key] = prev[key];
         }
-      } else if (prev && prev[key] !== undefined){
+      } else if (key !== 'audio' && key !== 'interaction' && prev && prev[key] !== undefined){
         resolved[key] = prev[key];
       }
     });

@@ -1,5 +1,36 @@
 export const DEFAULT_CONFIGS = [
   {
+    name: "Acid Bass",
+    config: {
+      audio: { patch: "patches/acid-bass.json" },
+      body: { width: 4, height: 2.2, depth: 0.5, corner: 0.18, bevel: 0.3, material: { color: "#999", roughness: 0.45, metalness: 0.45 } },
+      knobs: [
+        { label: "CUTOFF", x: -1.25, y: 0.4, radius: 0.22, height: 0.18, value: 0.5, audio: { control: "cutoff" }, material: { color: "#aaa" }, labelColor: "#000" },
+        { label: "RESONANCE", x: -0.42, value: 0.3, audio: { control: "resonance" } },
+        { label: "COLOR", x: 0.42, value: 0.5, audio: { control: "color" } },
+        { label: "DRIVE", x: 1.25, value: 0.1, audio: { control: "drive" } }
+      ],
+      buttons: [
+        { label: "C", x: -1.2, y: -0.55, width: 0.55, length: 0.4, height: 0.1, interaction: "momentary", audio: { note: 48 }, material: { color: "#aaa" }, labelColor: "#222" },
+        { label: "D", x: -0.4, interaction: "momentary", audio: { note: 50 } },
+        { label: "E", x: 0.4, interaction: "momentary", audio: { note: 52 } },
+        { label: "G", x: 1.2, interaction: "momentary", audio: { note: 55 } }
+      ],
+      labels: [{ text: "Silver Box", x: -1.2, y: 0.85, fontsize: 24, material: { color: "#000" } }],
+      surface: {
+        z: -0.05,
+        material: { color: "rgb(255, 179, 245)" },
+        texture: { pattern: "grid", size: 1, width: 0.02, color: "#fff" }
+      },
+      skybox: {
+        color: "#768", intensity: 3.0, radius: 40,
+        circles: { color: "#fff", count: 14, size: 26, spread: 3, seed: 1337 },
+      },
+      spotlight: [{x: 0, y: -2, z: 3, color: "#fff", intensity: 1, shadowRadius: 5}],
+      physics: { dropHeight: 0, tilt: { x: 0, y: 0, z: 0 } }
+    }
+  },
+  {
     name: "BarbieSynth",
     config: {
       constants: { "bodyColor": "#b6a" },

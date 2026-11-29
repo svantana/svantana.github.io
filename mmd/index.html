@@ -255,6 +255,15 @@
     font-family: var(--mono); font-size: 11px;
     color: rgba(231,228,220,0.5); pointer-events:none; letter-spacing:0.03em;
   }
+  #piano { position:absolute; z-index:15; left:0; right:0; bottom:0; height:69px; overflow:hidden; background:#e8e9e8; border:1px solid #090a0c; }
+  #piano[hidden] { display:none; }
+  #piano button { position:absolute; top:0; touch-action:none; user-select:none; cursor:pointer; font:10px var(--mono); }
+  .piano-white { width:24px; height:100%; border:0; border-right:1px solid #8e9394; background:#f5f5f1; color:#25282b; padding:0 0 4px; display:flex; align-items:end; justify-content:center; }
+  .piano-octave { position:absolute; top:4px; left:0; right:0; font-size:9px; font-weight:700; text-align:center; }
+  .piano-black { z-index:2; width:14px; height:60%; border:1px solid #050607; border-radius:0 0 4px 4px; background:#171a1e; color:#dfe4e9; padding:0 1px 4px; display:flex; align-items:end; justify-content:center; }
+  #piano .piano-hint { visibility:hidden; }
+  #piano:focus-within .piano-hint { visibility:visible; }
+  #piano button.active { background:#76c995; color:#102116; }
 </style>
 </head>
 <body>
@@ -299,6 +308,7 @@
            <b>render</b>: material (standard|normal|toon|wireframe; overridden by the material dropdown), pixelRatio (0.5–2), shadows, shadowMapSize, softboxShadowCount (how many spotlights cast shadows), detailShadows, continuous, showFps<br/>
            <b>physics</b>: enabled, dropHeight, tilt {x,y,z} (drop tilt in radians), restitution (bounciness 0–1), friction, gravity (vector {x,y,z} in m/s², or a scalar for the y component)<br/>
            <b>constants</b>: { name: value, ... } — any string value anywhere in the config that exactly matches a name is replaced with its value (any JSON type, any depth)<br/><br/>
+          <b>audio</b>: { patch: "patches/acid-bass.json" } selects an AudioVM graph. Knobs and sliders can bind with audio: { control: "cutoff" }; buttons can use interaction: "momentary", audio: { note: 48, velocity: 0.8 }. Use play to start sound.<br/><br/>
           In knobs[]/buttons[]/sliders[]/labels[]: entry 0 should set every field it needs.
           Later entries inherit any omitted field from the entry before them (material sub-fields merge independently).
           Omitted x/y continue the sequence: x[n] = 2·x[n-1] − x[n-2].
@@ -315,6 +325,8 @@
   <div class="topbar">
     <label for="configSelect">preset</label>
     <select id="configSelect"></select>
+    <button class="tool" id="audioEnable" type="button" aria-label="Play audio" title="Play audio">▶</button>
+    <span id="audioStatus" aria-live="polite" style="font-size:11px;color:var(--ink-dim)"></span>
     <button class="editor-toggle" id="editorToggle" aria-expanded="false"
             aria-controls="editorPanel" title="Show / hide the JSON editor">
       <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"
@@ -324,11 +336,54 @@
       </svg>
     </button>
   </div>
+  <div id="piano" hidden tabindex="-1" aria-label="Piano keyboard"></div>
 </div>
 
 <script type="module">
 import { build, setViewMode } from './render.js';
 import { DEFAULT_CONFIGS } from './default-config.js';
+import { AudioEngine } from './audio-engine.js';
+import { createPiano } from './piano.js';
+const audioStatus = document.getElementById('audioStatus');
+const audioEngine = new AudioEngine((message, error) => {
+  audioStatus.textContent = message;
+  audioStatus.style.color = error ? 'var(--err)' : 'var(--ink-dim)';
+});
+const audioToggle = document.getElementById('audioEnable');
+let audioPlaying = false;
+const piano = createPiano(document.getElementById('piano'), audioEngine);
+document.querySelector('#canvasHost canvas').addEventListener('mousedown', event => {
+  const element = document.getElementById('piano');
+  if (!element.hidden) {
+    event.preventDefault();
+    element.focus({ preventScroll: true });
+  }
+});
+const updatePiano = () => piano.show(audioPlaying && audioEngine.loaded && audioEngine.usesMidi);
+audioEngine.onchange = updatePiano;
+audioToggle.addEventListener('click', async () => {
+  audioToggle.disabled = true;
+  try {
+    if (audioPlaying) {
+      await audioEngine.pause();
+      audioPlaying = false;
+      audioStatus.textContent = '';
+    } else {
+      await audioEngine.enable();
+      audioPlaying = true;
+    }
+    audioToggle.textContent = audioPlaying ? '❚❚' : '▶';
+    audioToggle.setAttribute('aria-label', audioPlaying ? 'Pause audio' : 'Play audio');
+    audioToggle.title = audioPlaying ? 'Pause audio' : 'Play audio';
+    updatePiano();
+  } catch (error) {
+    audioStatus.textContent = error.message;
+  } finally {
+    audioToggle.disabled = false;
+  }
+});
+window.addEventListener('mmd-control', event => audioEngine.change(event.detail));
+window.addEventListener('blur', () => audioEngine.release());
 
 /* ============================= Editor wiring ============================= */
 const editor = document.getElementById('editor');
@@ -449,6 +504,8 @@ function applyEditor(){
       viewSelect.value = configuredMaterial;
     }
     build(parsed);
+    piano.release();
+    audioEngine.configure(parsed);
     footerText.textContent = 'No errors.';
     footer.className = 'editor-footer ok';
     setStatus(true, '');
