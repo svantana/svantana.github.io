@@ -51,7 +51,7 @@ public:
         float phase = mPhase;
         float phaseStep = mPhaseStep;
 
-        for (int sample = 0; sample < numSamples; ++sample) {
+        for (int i = 0; i < numSamples; i++) {
             // Frequency is block-rate, but its phase increment changes at
             // sample rate to avoid a discontinuity at a control update.
             phaseStep += phaseStepSlew * (phaseStepTarget - phaseStep);
@@ -59,15 +59,14 @@ public:
             phase -= floorf(phase);
             const float carrierSin = Fast::unitSin_noWrap(phase);
             const float carrierCos = Fast::unitSin(phase + .25f);
-            for (int channel = 0; channel < outputs[Output].numChannels; ++channel) {
-                const float x = inputs[Input].data(channel)[sample];
-                const float inPhase = cascade(x, mInPhase[channel], kInPhaseCoefs);
-                const float quadrature = cascade(x, mQuadrature[channel], kQuadratureCoefs);
+            for (int ch = 0; ch < outputs[Output].numChannels; ch++) {
+                const float x = inputs[Input].data(ch)[i];
+                const float inPhase = cascade(x, mInPhase[ch], kInPhaseCoefs);
+                const float quadrature = cascade(x, mQuadrature[ch], kQuadratureCoefs);
 
                 // Positive frequency shifts upward: cos(wt) becomes
                 // cos((w + shift)t) when quadrature is approximately sin(wt).
-                outputs[Output].data(channel)[sample] =
-                    inPhase * carrierCos - quadrature * carrierSin;
+                outputs[Output].data(ch)[i] = inPhase * carrierCos - quadrature * carrierSin;
             }
         }
         mPhase = phase;
@@ -86,24 +85,18 @@ private:
         float input = 0.f;
         float output = 0.f;
     };
+    
+    
 
-    using CascadeState = std::array<AllpassState, 8>;
+    // Pptimized Bode pair, see scripts/optimize_bode_shift.py
+    static constexpr int FilterSize = 6;
+    static constexpr std::array<float, FilterSize> kInPhaseCoefs = {-0.826214395f, -0.996579356f, -0.986045064f, 0.598768726f, -0.399907443f, -0.951110608f};
+    static constexpr std::array<float, FilterSize> kQuadratureCoefs = {-0.973825780f, -0.992755574f, -0.908155405f, -0.999000000f, -0.672160043f, 0.022664053f};
 
-    // An eighth-order Bode pair, tuned for a near-quarter-cycle phase
-    // difference over the audible band.  The extra sections sharply reduce
-    // the unshifted (negative-frequency) sideband versus the four-section
-    // approximation.
-    static constexpr std::array<float, 8> kInPhaseCoefs = {
-        -0.000010f, -0.000010f, -0.955785f, -0.039194f,
-        -0.000010f, -0.576768f, -0.000010f, -0.697980f,
-    };
-    static constexpr std::array<float, 8> kQuadratureCoefs = {
-        -0.487879f, -0.875758f, -0.990287f, -0.237374f,
-        -0.221212f, -0.180808f, -0.140404f, -0.053557f,
-    };
-
+    using CascadeState = std::array<AllpassState, FilterSize>;
+    
     static float cascade(float x, CascadeState& states,
-                         const std::array<float, 8>& coefficients) {
+                         const std::array<float, FilterSize>& coefficients) {
         for (size_t stage = 0; stage < states.size(); ++stage) {
             AllpassState& state = states[stage];
             const float y = coefficients[stage] * (x - state.output) + state.input;
