@@ -118,6 +118,10 @@ int addOperatorGraph(AudioVM::Processor& processor, const OperatorDefinition& de
 
     if (definition.name == "const" || definition.name == "array") return processor.addConstant(positive(random));
     if (definition.name == "control") return processor.addControl("test", positive(random));
+    // The shared source already has the host's valid channel configuration;
+    // a randomly generated control would be invalid for audioIn's integer
+    // channel-count input.
+    if (definition.name == "audioIn") return audioInput;
     if (definition.name == "audioOut") {
         processor.addOperator("audioOut", {audioInput});
         return audioInput;

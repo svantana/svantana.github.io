@@ -17,6 +17,7 @@
 #include "ops/Filters.h"
 #include "ops/Delay.h"
 #include "ops/Shapers.h"
+#include "ops/Special.h"
 
 using namespace AudioVM;
 
@@ -100,6 +101,7 @@ Processor::Processor()
     registerType("filterLP", make<FilterLP>(), "Applies a resonant low-pass filter to a full-rate signal.");
     registerType("filterBP", make<FilterBP>(), "Applies a resonant band-pass filter to a full-rate signal.");
     registerType("filterHP", make<FilterHP>(), "Applies a resonant high-pass filter to a full-rate signal.");
+    registerType("bodeShift", make<BodeShift>(), "Shifts a full-rate signal's frequency by the specified number of Hz.");
     registerType("smoother", make<Smoother>(), "Applies a first order smoothing to a control signal.");
     registerType("envADSR", make<EnvADSR>(), "Generates an attack, decay, sustain, and release envelope.");
     registerType("envExp", make<EnvExp>(), "Generates a repeating exponential decay envelope.");
