@@ -748,6 +748,7 @@ void Processor::loadFromJSON(std::string jsonString) {
     if (!value.is<picojson::object>()) {
         throw std::runtime_error("Invalid program JSON: root must be an object");
     }
+    mLoadedJSON = jsonString;
 
     const picojson::object& root = value.get<picojson::object>();
     const auto programIt = root.find("program");
@@ -1245,6 +1246,7 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
     };
 
     std::vector<int> audioInputs, controls, audioOutputs, toAudioNodes;
+    bool needsOperatorObjects = false;
     std::vector<int> inputPort(mProgram.list.size(), -1);
     std::vector<int> outputPort(mProgram.list.size(), -1);
     for (int index = 0; index < static_cast<int>(mProgram.list.size()); ++index) {
@@ -1254,11 +1256,7 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
             entry.mType == "control" || entry.mType == "const" || entry.mType == "toAudio" ||
             isBinary(entry.mType) || isUnary(entry.mType);
         if (!supported) {
-            throw std::runtime_error("Cannot generate C++ for operator '" + entry.mType +
-                                     "' yet (at program index " + std::to_string(index) + ")");
-        }
-        if (entry.mOutputs.size() > 1 || (!entry.mOutputs.empty() && entry.mOutputs[0].numChannels != 1)) {
-            throw std::runtime_error("C++ export currently supports mono, single-output operators only");
+            needsOperatorObjects = true;
         }
         if (entry.mType == "audioIn") {
             inputPort[index] = static_cast<int>(audioInputs.size());
@@ -1272,6 +1270,35 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
         } else if (entry.mType == "toAudio") {
             toAudioNodes.push_back(index);
         }
+    }
+    if (audioOutputs.empty()) throw std::runtime_error("Generated operator needs at least one audioOut node");
+
+    if (needsOperatorObjects) {
+        std::ostringstream code;
+        code << "// Generated object-operator graph.\n#pragma once\n"
+             << "#include \"AudioVM.h\"\n#include <array>\n\n"
+             << "class " << className << " final : public AudioVM::Operator {\npublic:\n"
+             << "  " << className << "() { objects_.setup(44100.f, " << audioInputs.size()
+             << ", " << audioOutputs.size() << ", 32); objects_.loadFromJSON(\""
+             << cppString(mLoadedJSON) << "\"); }\n"
+             << "  int getNumPorts(AudioVM::Port::Dir dir) override { return dir == AudioVM::Port::In ? "
+             << (audioInputs.size() + controls.size()) << " : " << audioOutputs.size() << "; }\n"
+             << "  AudioVM::Port::Rate getPortRate(AudioVM::Port::Dir dir, int index) override { return dir == AudioVM::Port::Out || index < "
+             << audioInputs.size() << " ? AudioVM::Port::Full : AudioVM::Port::Block; }\n"
+             << "  void setControlValue(int index, float value) { objects_.setControlValue(index, value); }\n"
+             << "  void midiEvent(char status, char data1, char data2) { objects_.midiEvent(status, data1, data2); }\n"
+             << "  void process(AudioVM::Buffer* in, AudioVM::Buffer* out, int N) override {\n";
+        code << "    std::array<float*, " << audioInputs.size() << "> inputs{};\n";
+        for (size_t index = 0; index < audioInputs.size(); ++index)
+            code << "    inputs[" << index << "] = in[" << index << "].data();\n";
+        code << "    std::array<float*, " << audioOutputs.size() << "> outputs{};\n";
+        for (size_t index = 0; index < audioOutputs.size(); ++index)
+            code << "    outputs[" << index << "] = out[" << index << "].data();\n";
+        code << "    objects_.process(inputs.data(), outputs.data(), N); }\nprivate:\n  AudioVM::Processor objects_;\n};\n";
+        return code.str();
+    }
+
+    for (const Entry& entry : mProgram.list) {
         if (entry.mType == "const") {
             const auto* constant = dynamic_cast<const ConstOp*>(entry.op.get());
             if (constant == nullptr || constant->isVector()) {
@@ -1279,7 +1306,6 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
             }
         }
     }
-    if (audioOutputs.empty()) throw std::runtime_error("Generated operator needs at least one audioOut node");
 
     const auto sourceIndex = [&](const Entry& entry, int input) {
         if (input >= static_cast<int>(entry.mInputIds.size()) || entry.mInputIds[input] < 0) {
@@ -1336,6 +1362,8 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
          << "    if (dir == AudioVM::Port::Out) return AudioVM::Port::Full;\n"
          << "    return index < " << audioInputs.size() << " ? AudioVM::Port::Full : AudioVM::Port::Block;\n"
          << "  }\n";
+    code << "  void setControlValue(int, float) {}\n";
+    code << "  void midiEvent(char, char, char) {}\n";
     code << "  std::string getPortName(AudioVM::Port::Dir dir, int index) override {\n";
     if (!audioInputs.empty() || !controls.empty()) code << "    static const char* const inputs[] = {";
     bool first = true;

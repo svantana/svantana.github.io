@@ -82,11 +82,12 @@ operator boundary and lowers supported arithmetic nodes to direct `float`
 expressions in a sample loop. Its inputs are the original `audioIn` nodes,
 followed by `control` nodes; its outputs are the `audioOut` nodes.
 
-The initial exporter supports audio I/O, controls, scalar constants, rate
-conversion, arithmetic/comparisons, and `exp`/`floor`/`round`/`ceil`. It throws
-with the operator name for stateful or structural nodes not yet lowered (such
-as oscillators, filters, delays, envelopes, MIDI, and polyphony), rather than
-emitting code with different DSP semantics.
+The exporter lowers audio I/O, controls, scalar constants, rate conversion,
+arithmetic/comparisons, and `exp`/`floor`/`round`/`ceil` directly to scalar
+expressions. Stateful and structural nodes (such as oscillators, filters,
+delays, envelopes, MIDI, and polyphony) are retained as generated runtime
+operator objects and invoked through the generated patch, preserving their DSP
+semantics while allowing every valid graph to be exported.
 
 ## Development
 

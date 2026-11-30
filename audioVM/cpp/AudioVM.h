@@ -107,6 +107,7 @@ private:
         int mTransportInId = -1;
     };
     Program mProgram;
+    std::string mLoadedJSON;
 
     // A polyphonic range shares the graph's global buffers but owns cloned
     // operator state and output buffers for every voice.

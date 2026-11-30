@@ -37,15 +37,11 @@ int main() {
         {"type":"oscSin","id":"osc"},
         {"type":"audioOut","id":"output","input":"osc"}
     ]})");
-    try {
-        unsupported.getGeneratedOperatorCode("Unsupported");
-        std::cerr << "unsupported oscillator was exported\n";
+    const std::string objectCode = unsupported.getGeneratedOperatorCode("Unsupported");
+    if (objectCode.find("AudioVM::Processor objects_") == std::string::npos ||
+        objectCode.find("void midiEvent") == std::string::npos) {
+        std::cerr << "stateful oscillator did not use generated operator objects\n";
         return 1;
-    } catch (const std::runtime_error& error) {
-        if (std::string(error.what()).find("oscSin") == std::string::npos) {
-            std::cerr << "unsupported-node error did not name the operator\n";
-            return 1;
-        }
     }
     return 0;
 }
