@@ -664,7 +664,7 @@
       const range = node.range;
       const [min, max] = Array.isArray(range) && range.length === 2 &&
         range.every(Number.isFinite) && range[0] < range[1] ? range : [0, 1];
-      return [min, max, (max - min) / 1000];
+      return [min, max, (max - min) / 10000];
     };
     const createNumbox = ({ element, value, min, max, step, label, onInput }) => {
       const numbox = element ?? document.createElement('div');
@@ -681,11 +681,13 @@
       display.className = 'numbox-value';
       numbox.replaceChildren(name, display);
       let currentValue;
-      const setValue = (nextValue, notify = true) => {
-        const snapped = Math.round((Math.max(min, Math.min(max, nextValue)) - min) / step) * step + min;
-        currentValue = Math.max(min, Math.min(max, snapped));
+      const precision = Math.max(0, Math.min(6, Math.ceil(-Math.log10(step))));
+      const setValue = (nextValue, notify = true, snap = true) => {
+        const clamped = Math.max(min, Math.min(max, nextValue));
+        const snapped = Math.round((clamped - min) / step) * step + min;
+        currentValue = snap ? Math.max(min, Math.min(max, snapped)) : clamped;
         const progress = (currentValue - min) / (max - min);
-        const text = currentValue.toFixed(Math.max(0, Math.min(3, String(step).split('.')[1]?.length || 0)));
+        const text = currentValue.toFixed(precision);
         numbox.style.setProperty('--value-fill', `${progress * 100}%`);
         numbox.setAttribute('aria-valuenow', currentValue);
         numbox.setAttribute('aria-valuetext', text);
@@ -701,7 +703,9 @@
       });
       numbox.addEventListener('pointermove', event => {
         if (!numbox.hasPointerCapture(event.pointerId)) return;
-        setValue(dragStartValue + (dragStartY - event.clientY) * (max - min) / 160);
+        const distance = (dragStartY - event.clientY) / 160;
+        const magnitude = (Math.exp(3 * Math.abs(distance)) - 1) / (Math.exp(3) - 1);
+        setValue(dragStartValue + Math.sign(distance) * magnitude * (max - min));
       });
       numbox.addEventListener('pointerup', event => numbox.releasePointerCapture(event.pointerId));
       numbox.addEventListener('keydown', event => {
@@ -711,7 +715,7 @@
         if (event.key === 'Home') { event.preventDefault(); setValue(min); }
         if (event.key === 'End') { event.preventDefault(); setValue(max); }
       });
-      setValue(value, false);
+      setValue(value, false, false);
       return { element: numbox, setValue };
     };
     const renderControls = graph => {
