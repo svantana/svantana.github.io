@@ -106,6 +106,7 @@ Processor::Processor()
     registerType("envADSR", make<EnvADSR>(), "Generates an attack, decay, sustain, and release envelope.");
     registerType("envExp", make<EnvExp>(), "Generates a repeating exponential decay envelope.");
     registerType("envFollow", make<EnvFollower>(), "Tracks the amplitude envelope of an incoming signal.");
+    registerType("compressor", make<Compressor>(), "Classic dynamic compression an audio signal");
     registerType("lfo", make<LFORamp>(), "LFO with shape -1: square, 0: sin, 1: saw");
     registerType("lfoRamp", make<LFORamp>(), "LFO ramping linearly from 0 to 1");
     registerType("vca", make<VCA>(), "Applies a control gain to an audio signal");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Operator.h"
+#include "../utils/fastMath.h"
 
 using namespace AudioVM;
 
@@ -153,6 +154,63 @@ public:
     }
 private:
     float mEnv;
+};
+
+// Threshold and knee are amplitude dB values, ratio is the usual input:output
+// ratio, and attack/release are in seconds.
+class Compressor : public Operator {
+public:
+    enum In  { Input, Threshold, Knee, Ratio, Attack, Release, NumInputs };
+    enum Out { Output, NumOutputs };
+
+    std::string getPortName(Port::Dir dir, int index) override {
+        cStr i[]={"input","threshold","knee","ratio","attack","release"};
+        cStr o[]={"output"};
+        return (dir == Port::In) ? i[index] : o[index];
+    }
+    Port::Rate getPortRate(Port::Dir dir, int index) override {
+        return (dir == Port::Out || (dir == Port::In && index == Input))
+            ? Port::Full : Port::Block;
+    }
+    int getNumPorts(Port::Dir dir) override {
+        return (dir == Port::Out) ? NumOutputs : NumInputs;
+    }
+    void reset() override { mLogGain = 0.f; }
+    void process(Buffer *i, Buffer *o, int numSamples) override {
+        const int N = std::min(numSamples, i[Input].numSamples);
+        constexpr float log2PerDb = .1660964f;
+        const float logThreshold = i[Threshold].value() * log2PerDb;
+        const float knee = std::max(0.f, i[Knee].value()) * log2PerDb;
+        const float halfKnee = .5f * knee;
+        const float ratio = std::max(1.f, i[Ratio].value());
+        const float slope = 1.f - 1.f / ratio;
+        const float attack = timeToCoef(i[Attack].value());
+        const float release = timeToCoef(i[Release].value());
+
+        float *x = i[Input].data(), *y = o[Output].data();
+        float logGain = mLogGain;
+        for (int n = 0; n < N; ++n) {
+            const float logLevel = Fast::log2(std::max(1e-20f, fabsf(x[n])));
+            const float over = logLevel - logThreshold;
+            float target = 0.f;
+            if (knee > 0.f && over > -halfKnee && over < halfKnee) {
+                const float p = over + halfKnee;
+                target = -.5f * slope * p * p / knee;
+            } else if (over > 0.f) {
+                target = -slope * over;
+            }
+            const float coef = target < logGain ? attack : release;
+            logGain += coef * (target - logGain);
+            y[n] = x[n] * Fast::exp2(logGain);
+        }
+        mLogGain = logGain;
+    }
+
+private:
+    float timeToCoef(float time) const {
+        return 1.f / (1.f + std::max(0.f, time) * mSamplerate);
+    }
+    float mLogGain = 0.f;
 };
 
 class VCA : public Operator {
