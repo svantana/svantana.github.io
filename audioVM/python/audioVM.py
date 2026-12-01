@@ -533,20 +533,34 @@ class VM:
         self.midiObjects[name] = midi
         return midi
 
-    def midi_out(self, target, gate, note, velocity=100):
-        """Send gate/note/velocity signals as events to a named MIDI stream.
+    def midi_event(self, target, properties):
+        """Emit a MIDI event described by a property dictionary.
 
-        A rising gate sends note-on and a falling gate sends note-off. The
-        target may be a named :meth:`midi` stream or an output from
-        :meth:`add`, enabling an arpeggiator patch to drive a synth patch.
+        Currently ``type`` must be ``"note"``. Its optional ``note`` and
+        ``velocity`` fields default to the main MIDI note and 100. ``length``
+        is in beats; omit it or use a negative value to leave the note held.
+        Place the call inside :meth:`when` to emit it when that condition
+        becomes active.
         """
         if not isinstance(target, Midi) or target.vm is not self:
-            raise TypeError('midi_out target must be a Midi object from this VM')
-        output = self.op('midiOut', {
-            'gate': gate,
-            'note': note,
-            'velocity': velocity,
-        })
+            raise TypeError('midi_event target must be a Midi object from this VM')
+        if not isinstance(properties, dict):
+            raise TypeError('midi_event properties must be a dictionary')
+        if properties.get('type') != 'note':
+            raise ValueError('midi_event currently supports only type="note"')
+        unexpected = set(properties) - {'type', 'note', 'velocity', 'length'}
+        if unexpected:
+            raise ValueError('midi_event received unsupported properties: ' + ', '.join(sorted(unexpected)))
+        inputs = {
+            'note': properties.get('note', self.midi().note),
+            'velocity': properties.get('velocity', 100),
+            # MidiOut counts beats, so it follows transport tempo changes
+            # while a note is held.
+            'bpm': self.transport().bpm,
+        }
+        if 'length' in properties:
+            inputs['length'] = properties['length']
+        output = self.op('midiOut', inputs)
         output.properties = {'target': target.name}
         return output
 

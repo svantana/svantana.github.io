@@ -16,6 +16,7 @@ beat = vm.op("lfoRamp", {"rate": transport.bpm / 60,
 step = (beat * 4).floor() % 4
 interval = (step == 0) * 0 + (step == 1) * 4 + (step == 2) * 7 + (step == 3) * 12
 phase = (beat * 4) % 1
-gate = midi.gate * (phase < 0.55)
 
-vm.midi_out(output, gate, midi.note + interval, midi.velocity)
+with vm.when(midi.gate * (phase < 0.55)):
+  vm.midi_event(output, {"type": "note", "note": midi.note + interval,
+                         "velocity": midi.velocity, "length": 0.55 / 4})

@@ -16,9 +16,12 @@ namespace {
 
 constexpr int kBlockSize = 32;
 constexpr int kValidationBlocks = 4;
-// About 190 seconds of rendered audio gives stable wall-clock measurements
-// even for the smallest operators.
+// This many blocks is large enough to amortize the clock check for the
+// expensive operators. Cheaper operators repeat batches until they have a
+// meaningful wall-clock sample as well.
 constexpr int kTimingBlocks = 262144;
+constexpr auto kMinimumTiming = std::chrono::milliseconds(100);
+constexpr int kMaximumTimingBatches = 4;
 constexpr float kSampleRate = 44100.f;
 
 struct OperatorDefinition {
@@ -201,7 +204,7 @@ double testOperator(const OperatorDefinition& definition, std::mt19937& random, 
         // signal port. Observe the destination gate through an audio sink.
         processor.loadFromJSON(R"({"version":1,"program":[
             {"type":"midiBuffer","id":"destination"},
-            {"type":"midiOut","id":"sender","target":"destination","input":{"gate":1,"note":60,"velocity":100}},
+            {"type":"midiOut","id":"sender","target":"destination","input":{"note":60,"velocity":100,"length":1,"bpm":120}},
             {"type":"toAudio","id":"signal","input":"destination.gate"},
             {"type":"audioOut","id":"out","input":"signal"}
         ]})");
@@ -254,12 +257,18 @@ double testOperator(const OperatorDefinition& definition, std::mt19937& random, 
     }
     if (!hasSignal) throw std::runtime_error(definition.name + " produced only zero output");
 
+    int timingBatches = 0;
     const auto start = std::chrono::steady_clock::now();
-    for (int block = 0; block < kTimingBlocks; ++block) {
-        processor.process(inputPointers.data(), outputPointers.data(), kBlockSize);
-    }
+    do {
+        for (int block = 0; block < kTimingBlocks; ++block) {
+            processor.process(inputPointers.data(), outputPointers.data(), kBlockSize);
+        }
+        ++timingBatches;
+    } while (timingBatches < kMaximumTimingBatches &&
+             std::chrono::steady_clock::now() - start < kMinimumTiming);
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    const double renderedSeconds = static_cast<double>(kTimingBlocks * kBlockSize) / kSampleRate;
+    const double renderedSeconds = static_cast<double>(timingBatches) * kTimingBlocks * kBlockSize
+        / kSampleRate;
     return std::chrono::duration<double>(elapsed).count() / renderedSeconds;
 }
 

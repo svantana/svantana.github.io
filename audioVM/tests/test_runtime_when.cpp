@@ -614,16 +614,16 @@ int main() {
     AudioVM::Processor generatedMidiProcessor;
     generatedMidiProcessor.setup(44100.f, 1, 1, 16);
     generatedMidiProcessor.loadFromJSON(R"({"version":1,"program":[
-        {"type":"control","id":"gate","input":0},
         {"type":"control","id":"note","input":67},
         {"type":"midiBuffer","id":"synthMidi"},
-        {"type":"midiOut","id":"arp","input":{"gate":"gate","note":"note","velocity":100},"target":"synthMidi"},
+        {"type":"ifStart","id":"when","input":{"condition":1}},
+        {"type":"midiOut","id":"arp","input":{"note":"note","velocity":100,"length":1,"bpm":120},"target":"synthMidi"},
+        {"type":"ifEnd","id":"endWhen"},
         {"type":"oscAnalog","id":"osc","input":{"note":"synthMidi.note"}},
         {"type":"envADSR","id":"env","input":{"gate":"synthMidi.gate","a":0.001,"d":0.1,"s":0.5,"r":0.1}},
         {"type":"mul","id":"amp","input":["osc","env"]},
         {"type":"audioOut","id":"out","input":"amp"}
     ]})");
-    generatedMidiProcessor.setControlValue(0, 1.f);
     float generatedMidiOutput[16]{};
     float* generatedMidiOutputs[] = {generatedMidiOutput};
     generatedMidiProcessor.process(nullptr, generatedMidiOutputs, 16);
@@ -632,6 +632,56 @@ int main() {
     if (!generatedMidiIsAudible) {
         std::cerr << "generated MIDI did not reach downstream synth\n";
         return 1;
+    }
+
+    // A note emitted from a `when` range must release after its length in
+    // beats even though the range itself remains responsible only for note-on.
+    AudioVM::Processor timedMidiProcessor;
+    timedMidiProcessor.setup(100.f, 1, 1, 10);
+    timedMidiProcessor.loadFromJSON(R"({"version":1,"program":[
+        {"type":"midiBuffer","id":"destination"},
+        {"type":"ifStart","id":"when","input":{"condition":1}},
+        {"type":"midiOut","id":"sender","target":"destination","input":{"note":60,"velocity":100,"length":0.2,"bpm":60}},
+        {"type":"ifEnd","id":"endWhen"},
+        {"type":"toAudio","id":"offset","input":"destination.offset"},
+        {"type":"audioOut","id":"out","input":"offset"}
+    ]})");
+    float timedMidiOutput[10]{};
+    float* timedMidiOutputs[] = {timedMidiOutput};
+    timedMidiProcessor.process(nullptr, timedMidiOutputs, 10);
+    if (timedMidiOutput[0] != 0.f) {
+        std::cerr << "MIDI note released before its beat length\n";
+        return 1;
+    }
+    timedMidiProcessor.process(nullptr, timedMidiOutputs, 10);
+    if (timedMidiOutput[0] != 0.f) {
+        std::cerr << "MIDI note released one block before its beat length\n";
+        return 1;
+    }
+    timedMidiProcessor.process(nullptr, timedMidiOutputs, 10);
+    if (timedMidiOutput[0] <= 0.f) {
+        std::cerr << "MIDI note did not release at its beat length\n";
+        return 1;
+    }
+
+    // An omitted length represents a held note, rather than a zero-length
+    // note. Its MIDI output must therefore never produce an offset event.
+    AudioVM::Processor heldMidiProcessor;
+    heldMidiProcessor.setup(100.f, 1, 1, 10);
+    heldMidiProcessor.loadFromJSON(R"({"version":1,"program":[
+        {"type":"midiBuffer","id":"destination"},
+        {"type":"ifStart","id":"when","input":{"condition":1}},
+        {"type":"midiOut","id":"sender","target":"destination","input":{"note":60,"velocity":100,"bpm":60}},
+        {"type":"ifEnd","id":"endWhen"},
+        {"type":"toAudio","id":"offset","input":"destination.offset"},
+        {"type":"audioOut","id":"out","input":"offset"}
+    ]})");
+    for (int block = 0; block < 4; ++block) {
+        heldMidiProcessor.process(nullptr, timedMidiOutputs, 10);
+        if (timedMidiOutput[0] != 0.f) {
+            std::cerr << "held MIDI note produced a note-off\n";
+            return 1;
+        }
     }
 
     // A direct oscillator must reach audioOut unchanged. This also guards

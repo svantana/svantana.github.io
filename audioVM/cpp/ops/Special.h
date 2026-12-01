@@ -85,10 +85,8 @@ private:
         float input = 0.f;
         float output = 0.f;
     };
-    
-    
 
-    // Pptimized Bode pair, see scripts/optimize_bode_shift.py
+    // Optimized Bode pair, see scripts/optimize_bode_shift.py
     static constexpr int FilterSize = 6;
     static constexpr std::array<float, FilterSize> kInPhaseCoefs = {-0.826214395f, -0.996579356f, -0.986045064f, 0.598768726f, -0.399907443f, -0.951110608f};
     static constexpr std::array<float, FilterSize> kQuadratureCoefs = {-0.973825780f, -0.992755574f, -0.908155405f, -0.999000000f, -0.672160043f, 0.022664053f};

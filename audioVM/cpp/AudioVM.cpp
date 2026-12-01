@@ -43,7 +43,7 @@ Processor::Processor()
     registerType("channels", make<Channels>(), "Joins up to eight mono audio signals into a multichannel signal.");
     registerType("midiIn", make<MidiBuffer>(), "Provides the latest MIDI gate, note, velocity, and event triggers.");
     registerType("midiBuffer", make<MidiBuffer>(), "Buffers MIDI events for routing and inspection.");
-    registerType("midiOut", make<MidiOut>(), "Emits note events into a named MIDI buffer from gate, note, and velocity signals.");
+    registerType("midiOut", make<MidiOut>(), "Emits a note event into a named MIDI buffer for a length in beats.");
     registerType("kitPad", make<KitPad>(), "Provides a named drum pad's onset and velocity from the runtime drum map.");
     registerType("transportIn", make<TransportIn>(), "Provides transport tempo, beat position, play state, and loop length.");
     registerType("polyStart", make<PolyStart>(), "Begins a polyphonic voice-processing region.");
@@ -1686,6 +1686,11 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
             }
         }
         
+        const auto flushMidiOut = [this](Entry& entry, int target) {
+            auto* midiOut = static_cast<MidiOut*>(entry.op.get());
+            MidiEvent event;
+            while (midiOut->read(event)) applyMidiEvent(target, event);
+        };
         for (int n = 0; n < (int)mProgram.list.size(); n++) {
             const int rangeIndex = mPolyRangeByStart[n];
             if (rangeIndex >= 0) {
@@ -1701,6 +1706,17 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
                 if (ifStart->active()) continue;
                 const int endIndex = mIfEndByStart[n];
                 assert(endIndex > n);
+                // MIDI notes outlive their triggering `when` block. Advance
+                // their beat clocks even while the rest of the range is
+                // skipped, and mark them ready for the next entry.
+                for (int skipped = n + 1; skipped < endIndex; ++skipped) {
+                    Entry& skippedEntry = mProgram.list[skipped];
+                    const int midiTarget = mMidiTargetByOperator[skipped];
+                    if (midiTarget < 0) continue;
+                    auto* midiOut = static_cast<MidiOut*>(skippedEntry.op.get());
+                    midiOut->skip(skippedEntry.mInputs.data(), blockSize);
+                    flushMidiOut(skippedEntry, midiTarget);
+                }
                 // Keep skipped outputs deterministic rather than leaking the
                 // previous block's samples to consumers after the range.
                 for (int skipped = n + 1; skipped < endIndex; ++skipped) {
@@ -1714,9 +1730,7 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
             E.op->process(E.mInputs.data(), E.mOutputs.data(), blockSize);
             const int midiTarget = mMidiTargetByOperator[n];
             if (midiTarget >= 0) {
-                auto* midiOut = static_cast<MidiOut*>(E.op.get());
-                MidiEvent event;
-                while (midiOut->read(event)) applyMidiEvent(midiTarget, event);
+                flushMidiOut(E, midiTarget);
             }
         }
         for (int o = 0; o < (int)mProgram.mAudioOutIds.size(); o++) {

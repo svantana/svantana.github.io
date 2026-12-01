@@ -235,6 +235,37 @@ class OperatorCallTests(unittest.TestCase):
         self.assertEqual(vm.program[0].name, "arp")
         self.assertIn('"arp.note"', vm.get_json())
 
+    def test_midi_event_uses_note_length_and_transport_tempo(self):
+        vm = VM()
+        output = vm.midi("output")
+        with vm.when(1):
+            vm.midi_event(output, {"type": "note", "note": 64,
+                                   "velocity": 96, "length": 0.25})
+
+        program = json.loads(vm.get_json())["program"]
+        midi_out = next(op for op in program if op["type"] == "midiOut")
+        self.assertEqual(midi_out["input"], {
+            "note": 64, "velocity": 96, "length": 0.25,
+            "bpm": "transport.bpm",
+        })
+        self.assertNotIn("gate", midi_out["input"])
+
+    def test_midi_event_omits_length_for_held_notes(self):
+        vm = VM()
+        output = vm.midi("output")
+        vm.midi_event(output, {"type": "note", "velocity": 96})
+
+        midi_out = next(op for op in json.loads(vm.get_json())["program"]
+                        if op["type"] == "midiOut")
+        self.assertNotIn("length", midi_out["input"])
+
+        vm = VM()
+        output = vm.midi("output")
+        vm.midi_event(output, {"type": "note", "length": -1})
+        midi_out = next(op for op in json.loads(vm.get_json())["program"]
+                        if op["type"] == "midiOut")
+        self.assertEqual(midi_out["input"]["length"], -1)
+
     def test_composed_midi_defaults_to_global_and_can_override_implicit_input(self):
         vm = VM()
         presets = Path(__file__).resolve().parents[1] / 'web/presets'

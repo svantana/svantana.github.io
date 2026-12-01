@@ -35,7 +35,10 @@ belong to the parent patch.
 ## Composing MIDI generators and synths
 
 Named MIDI streams are patch ports. A generator creates `vm.midi("output")`
-and sends events to it with `vm.midi_out(output, gate, note, velocity)`. A
+and emits notes with `vm.midi_event(output, {"type": "note", "note": note,
+"velocity": velocity, "length": length})`, inside a `with vm.when(...):`
+block. `length` is measured in beats; omit it or use a negative value to hold
+the note. A
 synth reads the default stream with `vm.midi()` or a named stream with
 `vm.midi("input")`. Included MIDI inputs default to the global MIDI stream;
 map an input through `midi` to override it. Generated streams are returned in

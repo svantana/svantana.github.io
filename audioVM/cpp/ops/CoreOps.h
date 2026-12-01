@@ -109,29 +109,59 @@ private:
 };
 using MidiIn = MidiBuffer;
 
-// Converts control signals to MIDI events. The processor forwards events as
-// soon as this operator runs, allowing a later synth to react in this block.
+// Emits a note when it becomes active, then releases it after a beat length.
+// The processor forwards events as soon as this operator runs, allowing a
+// later synth to react in the same block.
 struct MidiOut : public BlockRateOp {
-    enum In { Gate, Note, Velocity, NumInputs };
+    enum In { Note, Velocity, Length, BPM, NumInputs };
     int getNumPorts(Port::Dir dir) override { return dir == Port::In ? NumInputs : 0; }
     std::string getPortName(Port::Dir dir, int index) override {
-        static const cStr inputs[] = {"gate", "note", "velocity"};
+        static const cStr inputs[] = {"note", "velocity", "length", "bpm"};
         return dir == Port::In ? inputs[index] : "";
     }
-    void process(Buffer* in, Buffer*, int) override {
-        const bool gate = in[Gate].value() != 0.f;
+    void process(Buffer* in, Buffer*, int numSamples) override {
+        advance(in, numSamples);
+        if (mActive) return;
         const int note = std::clamp(static_cast<int>(std::lround(in[Note].value())), 0, 127);
         const int velocity = std::clamp(static_cast<int>(std::lround(in[Velocity].value())), 0, 127);
-        if (gate && !mGate) mEvents.push({0x90, static_cast<unsigned char>(note), static_cast<unsigned char>(velocity)});
-        if (!gate && mGate) mEvents.push({0x80, static_cast<unsigned char>(mNote), 0});
-        mGate = gate;
+        mEvents.push({0x90, static_cast<unsigned char>(note), static_cast<unsigned char>(velocity)});
         mNote = note;
+        const float length = in[Length].valueOrDefault(-1.f);
+        mHasNoteOff = length >= 0.f;
+        mBeatsRemaining = length;
+        mActive = true;
     }
+    // Called for a skipped `when` range. Time still passes for an emitted
+    // note, but the next active range is allowed to trigger a new one.
+    void skip(Buffer* in, int numSamples) { advance(in, numSamples); mActive = false; }
     bool read(MidiEvent& event) { return mEvents.pop(event); }
-    void reset() override { mGate = false; mNote = 0; mEvents.clear(); }
+    void reset() override {
+        mActive = false;
+        mNote = 0;
+        mHasNoteOff = false;
+        mBeatsRemaining = 0.f;
+        mEvents.clear();
+    }
 private:
-    bool mGate = false;
+    void advance(Buffer* in, int numSamples) {
+        if (!mHasNoteOff) return;
+        if (mBeatsRemaining <= 0.f) {
+            mEvents.push({0x80, static_cast<unsigned char>(mNote), 0});
+            mHasNoteOff = false;
+            return;
+        }
+        const float bpm = std::max(0.f, in[BPM].valueOrDefault(120.f));
+        mBeatsRemaining -= numSamples * bpm / (60.f * mSamplerate);
+        if (mBeatsRemaining <= 1e-6f) {
+            mEvents.push({0x80, static_cast<unsigned char>(mNote), 0});
+            mHasNoteOff = false;
+            mBeatsRemaining = 0.f;
+        }
+    }
+    bool mActive = false;
+    bool mHasNoteOff = false;
     int mNote = 0;
+    float mBeatsRemaining = 0.f;
     MidiEventFifo mEvents;
 };
 
