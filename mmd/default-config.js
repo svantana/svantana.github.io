@@ -208,6 +208,145 @@ export const DEFAULT_CONFIGS = [
     }
   },
   {
+    name: "Ice Box",
+    config: {
+  "body": {
+    "width": 4.4, "height": 2.65, "depth": 0.72, "corner": 0.5, "bevel": 1,
+    "cornerSegments": 24, "bevelSegments": 16,
+    "material": {
+      "color": "#d9f7ff",
+      "roughness": 0.07,
+      "metalness": 0,
+      "transmission": 1,
+      "ior": 1.3,
+      "thickness": 0.48,
+      "attenuationColor": "#a9eaff",
+      "attenuationDistance": 1.5,
+      "dispersion": 10
+    }
+  },
+  "sliders": [
+    {
+      "label": "MELT",
+      "labelColor": "#eaffff",
+      "labelSize": 0.15,
+      "x": -1.45,
+      "y": -0.15,
+      "length": 1.05,
+      "orientation": 0,
+      "value": 0.3,
+      "capWidth": 0.18,
+      "capLength": 0.25,
+      "capHeight": 0.13,
+      "capRoundedness": 0.9,
+      "material": {
+        "color": "#f0feff",
+        "roughness": 0.12,
+        "metalness": 0.05,
+        "transmission": 0.55,
+        "ior": 1.31,
+        "thickness": 0.15
+      }
+    },
+    {
+      "label": "PRISM",
+      "x": -0.48,
+      "value": 0.68
+    },
+    {
+      "label": "FROST",
+      "x": 0.48,
+      "value": 0.47
+    },
+    {
+      "label": "DRIFT",
+      "x": 1.45,
+      "value": 0.82
+    }
+  ],
+  "labels": [
+    {
+      "text": "ICE BOX",
+      "x": -1.85,
+      "y": 0.86,
+      "fontsize": 32,
+      "font": "Arial",
+      "fontweight": "700",
+      "align": "left",
+      "material": {
+        "color": "#ffffff",
+        "roughness": 0.25,
+        "metalness": 0.1
+      }
+    }
+  ],
+  "surface": {
+    "z": -0.5,
+    "material": {
+      "color": "#356b8a",
+      "roughness": 0.42,
+      "metalness": 0.08
+    },
+    "texture": {
+      "pattern": "grid",
+      "size": 0.5,
+      "width": 0.025,
+      "color": "#eee",
+      "background": "#111"
+    }
+  },
+  "skybox": {
+    "color": "#10233b",
+    "intensity": 3.5,
+    "radius": 40,
+    "circles": {
+      "color": "#d6fbff",
+      "count": 18,
+      "size": 34,
+      "spread": 2.4,
+      "seed": 818
+    }
+  },
+  "spotlight": [
+    {
+      "x": -2.5,
+      "y": -2,
+      "z": 4,
+      "color": "#bcefff",
+      "intensity": 2.2,
+      "shadowRadius": 5
+    },
+    {
+      "x": 2.8,
+      "y": 0,
+      "z": 3,
+      "color": "#879cff",
+      "intensity": 1.1,
+      "shadowRadius": 5,
+      "castShadow": false
+    }
+  ],
+  "render": {
+    "material": "standard",
+    "pixelRatio": 2,
+    "shadows": true,
+    "shadowMapSize": 2048,
+    "softboxShadowCount": 1,
+    "detailShadows": true,
+    "continuous": false,
+    "showFps": true
+  },
+  "physics": {
+    "dropHeight": 0,
+    "tilt": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    }
+  }
+}
+  },
+  {
     name: "Gainboy",
     config: {
       constants: { "bodyColor": "#fff" },

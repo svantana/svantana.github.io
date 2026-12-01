@@ -1316,7 +1316,9 @@ function applyFacetingShorthand(props, entry){
 }
 
 /**
- * Centralizes MeshStandardMaterial creation for all panel parts.
+ * Centralizes PBR material creation for all panel parts. Most parts use
+ * MeshStandardMaterial; transmission, dispersion, and the other physical-only
+ * options promote an individual part to MeshPhysicalMaterial.
  * `params` is a matProps-style object (partial objects allowed; missing fields
  * fall back to three.js defaults); `extra` holds per-part parameters such as
  * map, emissive, side, or polygonOffset. Opacity defaults to 1.0 (opaque) and
@@ -1333,7 +1335,22 @@ function makeMaterial(params = {}, extra = {}) {
   if (merged.opacity === undefined) merged.opacity = 1.0;
   if (merged.roughness === undefined) merged.roughness = 0.5;
   if (merged.transparent === undefined) merged.transparent = merged.opacity < 1;
-  return new THREE.MeshStandardMaterial(merged);
+  // `physical: true` is an optional explicit override. Otherwise choose the
+  // more expensive physical shader only when a physical-only property is used.
+  const { physical, ...materialParams } = merged;
+  const physicalProps = [
+    'transmission', 'dispersion', 'ior', 'thickness', 'thicknessMap',
+    'attenuationColor', 'attenuationDistance', 'clearcoat', 'clearcoatMap',
+    'clearcoatNormalMap', 'clearcoatNormalScale', 'clearcoatRoughness',
+    'clearcoatRoughnessMap', 'iridescence', 'iridescenceMap',
+    'iridescenceIOR', 'iridescenceThicknessRange', 'iridescenceThicknessMap',
+    'sheen', 'sheenColor', 'sheenColorMap', 'sheenRoughness',
+    'sheenRoughnessMap', 'anisotropy', 'anisotropyMap', 'anisotropyRotation'
+  ];
+  const usesPhysicalShader = physical === true || physicalProps.some(key => materialParams[key] !== undefined);
+  return usesPhysicalShader
+    ? new THREE.MeshPhysicalMaterial(materialParams)
+    : new THREE.MeshStandardMaterial(materialParams);
 }
 
 /**
