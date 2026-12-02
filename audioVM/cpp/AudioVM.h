@@ -51,6 +51,8 @@ public:
     void processPlanar(float* input, float* output, int numSamples);
     
     int getNumControls();
+    // Number of graph entries that participate in the runtime process loop.
+    int getNumProcessOps() const;
     float getControlValue(int index);
     void setControlValue(int index, float value);
 
@@ -87,6 +89,11 @@ private:
         int mIndex;
         enum class Kind { Ordinary, IfStart, VoiceKill };
         Kind mKind = Kind::Ordinary;
+        // Source outputs are populated by compilation or the block boundary,
+        // so they are graph entries but never executable steps.
+        bool mProcess = true;
+        // Sinks have no process step but retain graph order for code export.
+        bool mHoist = true;
     };
     struct Program {
         void clear();
@@ -95,6 +102,7 @@ private:
         std::vector<Entry> list;
         std::vector<float> mIoBuffer;
         std::vector<int> mAudioInIds, mAudioOutIds, mControlIds, mMidiBufferIds;
+        int mFirstProcessIndex = 0;
         struct KitPadBinding {
             int midiBufferId;
             int padIndex;
@@ -105,6 +113,7 @@ private:
         int mMidiInId = -1;
         int mMidiOutputId = -1;
         int mTransportInId = -1;
+        int mTimestepInId = -1;
     };
     Program mProgram;
     std::string mLoadedJSON;
@@ -142,11 +151,13 @@ private:
     unsigned long long mVoiceAge = 0;
 
     void resetVoice(Voice& voice);
+    void hoistSourceEntries();
     void processPolyRange(PolyRange& range, int numSamples);
     void applyMidiEvent(int midiBufferId, MidiEvent event);
     void consumeMidiEvents();
     void clearMidiEvents();
     void updateTransportOutputs();
+    void updateBlockSources(int numSamples);
     void advanceTransport(int numSamples);
     
     struct Compiler {

@@ -46,6 +46,7 @@ Processor::Processor()
     registerType("midiOut", make<MidiOut>(), "Emits a note event into a named MIDI buffer for a length in beats.");
     registerType("kitPad", make<KitPad>(), "Provides a named drum pad's onset and velocity from the runtime drum map.");
     registerType("transportIn", make<TransportIn>(), "Provides transport tempo, beat position, play state, and loop length.");
+    registerType("timestepIn", make<TimestepIn>(), "Provides the current processing block duration in seconds.");
     registerType("polyStart", make<PolyStart>(), "Begins a polyphonic voice-processing region.");
     registerType("polyEnd", make<PolyEnd>(), "Ends a polyphonic voice-processing region.");
     registerType("voiceKill", make<VoiceKill>(), "Retires a voice after a condition remains true for a duration.");
@@ -215,6 +216,14 @@ int Processor::addOperator(std::string operatorId, std::vector<int> inputIds) {
     entry.op = std::move(op);
     entry.op->mSamplerate = mSamplerate;
     entry.op->mBlockSize = mBlockSize;
+    entry.mProcess = dynamic_cast<ConstOp*>(entry.op.get()) == nullptr &&
+        dynamic_cast<Control*>(entry.op.get()) == nullptr &&
+        dynamic_cast<TimestepIn*>(entry.op.get()) == nullptr &&
+        dynamic_cast<MidiBuffer*>(entry.op.get()) == nullptr &&
+        dynamic_cast<TransportIn*>(entry.op.get()) == nullptr &&
+        dynamic_cast<AudioIn*>(entry.op.get()) == nullptr &&
+        dynamic_cast<AudioOut*>(entry.op.get()) == nullptr;
+    entry.mHoist = dynamic_cast<AudioOut*>(entry.op.get()) == nullptr;
     if (auto* audioIn = dynamic_cast<AudioIn*>(entry.op.get()); audioIn != nullptr) {
         if (!inputIds.empty() && inputIds[0] >= 0) {
             const Entry& source = mProgram.list[inputIds[0] / OpSpacing];
@@ -297,6 +306,7 @@ int Processor::addConstant(std::vector<float> values) {
 
 bool Processor::compileProgram() {
     assert(mBlockSize > 0);
+    hoistSourceEntries();
     mProgram.mAudioOutIds.clear();
     mProgram.mAudioInIds.clear();
     mProgram.mControlIds.clear();
@@ -305,6 +315,14 @@ bool Processor::compileProgram() {
     mProgram.mMidiBufferIds.clear();
     mProgram.mKitPadBindings.clear();
     mProgram.mTransportInId = -1;
+    mProgram.mTimestepInId = -1;
+    mProgram.mFirstProcessIndex = static_cast<int>(mProgram.list.size());
+    for (int index = 0; index < static_cast<int>(mProgram.list.size()); ++index) {
+        if (mProgram.list[index].mProcess) {
+            mProgram.mFirstProcessIndex = index;
+            break;
+        }
+    }
 
     int size = 1; // Keep a zero value for unconnected control-rate inputs.
     for (const Entry& entry : mProgram.list) {
@@ -347,6 +365,9 @@ bool Processor::compileProgram() {
         }
         if (dynamic_cast<TransportIn*>(entry.op.get())) {
             mProgram.mTransportInId = n;
+        }
+        if (dynamic_cast<TimestepIn*>(entry.op.get())) {
+            mProgram.mTimestepInId = n;
         }
     }
     std::map<int, int> nextKitNoteClass;
@@ -642,6 +663,8 @@ bool Processor::compileProgram() {
                 clone.mId = source.mId;
                 clone.mType = source.mType;
                 clone.mKind = source.mKind;
+                clone.mProcess = source.mProcess;
+                clone.mHoist = source.mHoist;
                 clone.mInputIds = source.mInputIds;
                 clone.op = makeOpWithId(source.mType);
                 clone.op->mSamplerate = mSamplerate;
@@ -813,6 +836,8 @@ void Processor::loadFromJSON(std::string jsonString) {
         mCompiler.mIdToIndex.emplace("transport.beatPos", transportInId + TransportIn::BeatPos);
         mCompiler.mIdToIndex.emplace("transport.play", transportInId + TransportIn::Play);
         mCompiler.mIdToIndex.emplace("transport.loopBeats", transportInId + TransportIn::LoopBeats);
+        const int timestepInId = addOperator("timestepIn");
+        mCompiler.mIdToIndex.emplace("timestep", timestepInId);
 
         for (size_t index = 0; index < program.size(); ++index) {
             const picojson::value& node = program[index];
@@ -1022,7 +1047,8 @@ std::string Processor::getOpListAsJSON() {
     std::map<std::string, bool> usedIds;
     for (const Entry& entry : mProgram.list) {
         if (entry.mType != "midiIn" &&
-            dynamic_cast<const TransportIn*>(entry.op.get()) == nullptr && !entry.mId.empty()) {
+            dynamic_cast<const TransportIn*>(entry.op.get()) == nullptr &&
+            dynamic_cast<const TimestepIn*>(entry.op.get()) == nullptr && !entry.mId.empty()) {
             usedIds.emplace(entry.mId, true);
         }
     }
@@ -1054,6 +1080,10 @@ std::string Processor::getOpListAsJSON() {
             sourceIds.emplace(entry.mIndex + TransportIn::LoopBeats, "transport.loopBeats");
             continue;
         }
+        if (dynamic_cast<const TimestepIn*>(entry.op.get()) != nullptr) {
+            sourceIds.emplace(entry.mIndex, "timestep");
+            continue;
+        }
         std::string id = entry.mId;
         if (id.empty()) {
             do {
@@ -1067,7 +1097,8 @@ std::string Processor::getOpListAsJSON() {
     for (const Entry& entry : mProgram.list) {
         // MIDI is represented by audioVM.py as the implicit midi.* sources.
         if (entry.mType == "midiIn" ||
-            dynamic_cast<const TransportIn*>(entry.op.get()) != nullptr) {
+            dynamic_cast<const TransportIn*>(entry.op.get()) != nullptr ||
+            dynamic_cast<const TimestepIn*>(entry.op.get()) != nullptr) {
             continue;
         }
 
@@ -1245,7 +1276,7 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
     }
     const auto isUnusedImplicitSource = [&](int index) {
         const std::string& type = mProgram.list[index].mType;
-        return !referenced[index] && (type == "midiIn" || type == "transportIn");
+        return !referenced[index] && (type == "midiIn" || type == "transportIn" || type == "timestepIn");
     };
 
     std::vector<int> audioInputs, controls, audioOutputs, toAudioNodes;
@@ -1456,11 +1487,50 @@ void Processor::resetVoice(Voice& voice) {
         value = 0.f;
     }
     for (Entry& entry : voice.list) {
+        if (auto* constant = dynamic_cast<ConstOp*>(entry.op.get()); constant != nullptr) {
+            constant->copyTo(entry.mOutputs[0]);
+        }
+        if (auto* control = dynamic_cast<Control*>(entry.op.get()); control != nullptr) {
+            entry.mOutputs[0].set(control->mValue);
+        }
         if (auto* value = dynamic_cast<Value*>(entry.op.get()); value != nullptr &&
             !entry.mInputs[0].hasData()) {
             value->initialize(entry.mOutputs[0]);
         }
     }
+}
+
+void Processor::hoistSourceEntries() {
+    const int count = static_cast<int>(mProgram.list.size());
+    if (count == 0) return;
+
+    // Sources have no graph-order side effects. Keeping them together lets
+    // the processing loop begin at the first executable entry, while the
+    // graph representation still owns their buffers and IDs.
+    std::vector<int> oldToNew(count);
+    std::vector<Entry> ordered;
+    ordered.reserve(count);
+    const auto append = [&](bool sources) {
+        for (int oldIndex = 0; oldIndex < count; ++oldIndex) {
+            const bool isSource = !mProgram.list[oldIndex].mProcess && mProgram.list[oldIndex].mHoist;
+            if (isSource != sources) continue;
+            oldToNew[oldIndex] = static_cast<int>(ordered.size());
+            ordered.push_back(std::move(mProgram.list[oldIndex]));
+        }
+    };
+    append(true);
+    append(false);
+
+    for (int newIndex = 0; newIndex < count; ++newIndex) {
+        Entry& entry = ordered[newIndex];
+        entry.mIndex = newIndex * OpSpacing;
+        for (int& sourceId : entry.mInputIds) {
+            if (sourceId < 0) continue;
+            const int oldIndex = sourceId / OpSpacing;
+            sourceId = oldToNew[oldIndex] * OpSpacing + sourceId % OpSpacing;
+        }
+    }
+    mProgram.list = std::move(ordered);
 }
 
 void Processor::processPolyRange(PolyRange& range, int numSamples) {
@@ -1480,6 +1550,7 @@ void Processor::processPolyRange(PolyRange& range, int numSamples) {
                 // A skipped producer must not expose audio from its previous
                 // invocation to a later operator outside this range.
                 for (int skipped = offset + 1; skipped < endOffset; ++skipped) {
+                    if (!voice.list[skipped].mProcess) continue;
                     for (Buffer& output : voice.list[skipped].mOutputs) {
                         std::fill(output.ptr, output.ptr + output.size(), 0.f);
                     }
@@ -1487,6 +1558,7 @@ void Processor::processPolyRange(PolyRange& range, int numSamples) {
                 offset = endOffset;
                 continue;
             }
+            if (!entry.mProcess) continue;
             entry.op->process(entry.mInputs.data(), entry.mOutputs.data(), numSamples);
             if (entry.mKind == Entry::Kind::VoiceKill) killVoice |= static_cast<VoiceKill*>(entry.op.get())->kill();
         }
@@ -1650,6 +1722,13 @@ void Processor::updateTransportOutputs() {
     outputs[TransportIn::LoopBeats].set(mTransport.loopBeats);
 }
 
+void Processor::updateBlockSources(int numSamples) {
+    if (mProgram.mTimestepInId >= 0) {
+        mProgram.list[mProgram.mTimestepInId].mOutputs[0].set(
+            static_cast<float>(numSamples) / mSamplerate);
+    }
+}
+
 void Processor::advanceTransport(int numSamples) {
     if (!mTransport.playing || numSamples <= 0) return;
     mTransport.beatPos += numSamples * mTransport.bpm / (60.f * mSamplerate);
@@ -1672,6 +1751,7 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
         // the start of this block, then advance after every operator has
         // observed it.
         updateTransportOutputs();
+        updateBlockSources(blockSize);
 
         for (int n = 0; n < (int)mProgram.mAudioInIds.size(); n++) {
             int id = mProgram.mAudioInIds[n];
@@ -1692,7 +1772,7 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
             MidiEvent event;
             while (midiOut->read(event)) applyMidiEvent(target, event);
         };
-        for (int n = 0; n < (int)mProgram.list.size(); n++) {
+        for (int n = mProgram.mFirstProcessIndex; n < (int)mProgram.list.size(); n++) {
             const int rangeIndex = mPolyRangeByStart[n];
             if (rangeIndex >= 0) {
                 PolyRange& range = mPolyPrograms[rangeIndex];
@@ -1721,6 +1801,7 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
                 // Keep skipped outputs deterministic rather than leaking the
                 // previous block's samples to consumers after the range.
                 for (int skipped = n + 1; skipped < endIndex; ++skipped) {
+                    if (!mProgram.list[skipped].mProcess) continue;
                     for (Buffer& output : mProgram.list[skipped].mOutputs) {
                         std::fill(output.ptr, output.ptr + output.size(), 0.f);
                     }
@@ -1728,6 +1809,7 @@ void Processor::process(float *const* inBufs, float **outBufs, int numSamples) {
                 n = endIndex;
                 continue;
             }
+            if (!E.mProcess) continue;
             E.op->process(E.mInputs.data(), E.mOutputs.data(), blockSize);
             const int midiTarget = mMidiTargetByOperator[n];
             if (midiTarget >= 0) {
@@ -1800,6 +1882,10 @@ OpPtr Processor::makeOpWithId(const std::string& name) const {
 int Processor::getNumControls() {
     return (int)mProgram.mControlIds.size();
 }
+int Processor::getNumProcessOps() const {
+    return static_cast<int>(std::count_if(mProgram.list.begin(), mProgram.list.end(),
+        [](const Entry& entry) { return entry.mProcess; }));
+}
 float Processor::getControlValue(int controlIndex) {
     int opIndex = mProgram.mControlIds[controlIndex];
     Control *C = dynamic_cast<Control*>(mProgram.list[opIndex].op.get());
@@ -1809,6 +1895,7 @@ void Processor::setControlValue(int controlIndex, float value) {
     int opIndex = mProgram.mControlIds[controlIndex];
     Control *C = dynamic_cast<Control*>(mProgram.list[opIndex].op.get());
     C->mValue = value;
+    mProgram.list[opIndex].mOutputs[0].set(value);
     for (PolyRange& range : mPolyPrograms) {
         if (range.timeOutControlIndex == opIndex) range.timeOutSeconds = value;
         if (opIndex <= range.startIndex || opIndex >= range.endIndex) continue;
@@ -1817,6 +1904,7 @@ void Processor::setControlValue(int controlIndex, float value) {
             Control* clone = dynamic_cast<Control*>(voice.list[voiceIndex].op.get());
             assert(clone != nullptr);
             clone->mValue = value;
+            voice.list[voiceIndex].mOutputs[0].set(value);
         }
     }
 }

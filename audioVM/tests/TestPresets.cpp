@@ -99,8 +99,6 @@ int main(int argc, char* argv[]) {
             std::cerr << presetName << ": missing program array\n";
             return 1;
         }
-        const size_t numOperations = programIt->second.get<picojson::array>().size();
-
         // Mix the run seed with the preset JSON so
         // every preset has a distinct, reproducible fuzz stream for that run.
         std::mt19937 random(seedFor(json) ^ runSeed);
@@ -108,6 +106,7 @@ int main(int argc, char* argv[]) {
         processor.setup(static_cast<float>(sampleRate), kChannels, kChannels, kBlockSize);
         processor.loadFromJSON(json);
 
+        const int numProcessOps = processor.getNumProcessOps();
         const int numControls = processor.getNumControls();
         for (int index = 0; index < numControls; ++index) {
             const float value = processor.getControlValue(index);
@@ -168,7 +167,7 @@ int main(int argc, char* argv[]) {
         const double referenceSeconds = static_cast<double>(inputSample)
             / kRealtimeReferenceSampleRate;
         const double realtimeFactor = processingTime.count() / referenceSeconds;
-        std::cout << numOperations << '\t' << numControls << '\t' << peak << '\t'
+        std::cout << numProcessOps << '\t' << numControls << '\t' << peak << '\t'
                   << (1'000'000 * realtimeFactor) << '\n';
     } catch (const std::exception& error) {
         std::cerr << presetName << ": " << error.what() << '\n';

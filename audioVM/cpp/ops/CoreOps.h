@@ -194,6 +194,14 @@ struct TransportIn : public BlockRateOp {
         return dir == Port::Out ? o[index] : "";
     }
 };
+// A host-owned block-rate source. Processor updates it immediately before
+// each graph pass; it deliberately has no process() implementation.
+struct TimestepIn : public BlockRateOp {
+    int getNumPorts(Port::Dir dir) override { return dir == Port::Out ? 1 : 0; }
+    std::string getPortName(Port::Dir dir, int) override {
+        return dir == Port::Out ? "output" : "";
+    }
+};
 struct PolyStart : public BlockRateOp {
     enum In { NumVoices, TimeOut, NumInputs };
     int getNumPorts(Port::Dir dir) override { return (dir == Port::In) ? NumInputs : 0; }
@@ -293,9 +301,6 @@ struct ConstOp : public BlockRateOp {
         } else {
             output.value() = mValue;
         }
-    }
-    void process(Buffer *i, Buffer *o, int N) override {
-        if (!isVector()) o[0].value() = mValue;
     }
     float mValue = 0.f;
     std::string mName;

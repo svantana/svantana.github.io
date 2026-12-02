@@ -12,6 +12,18 @@ vm.op("audioOut", osc * 0.1)
 
 The browser player lives in [`web/`](web/). Presets live in [`web/presets/`](web/presets/).
 
+## Runtime timestep
+
+`vm.timestep` is a block-rate value containing the duration, in seconds, of
+the current internal processing block. Use it when a patch needs to advance a
+block-rate calculation in real audio time:
+
+```python
+phase.write(phase + frequency * vm.timestep)
+```
+
+It is independent of transport playback, tempo, and loop position.
+
 ## Combining patches
 
 A standalone patch can expose named `audioIn` and `audioOut` nodes. Include

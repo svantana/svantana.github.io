@@ -5,25 +5,34 @@ midi = vm.midi("input")
 output = vm.midi("output")
 transport = vm.transport()
 
-# The defaults retain the original 16th-note major arpeggio.
-rate = vm.control("rate", 4, range=[1, 16])
-gate = vm.control("gate", 0.55, range=[0.05, 1])
-octave = vm.control("octave", 1, range=[0, 3])
-transpose = vm.control("transpose", 0, range=[-24, 24])
-velocity = vm.control("velocity", 1, range=[0, 1])
+pRate = vm.control("rate", 4, range=[1, 16]).floor() # integer number of steps per beat
+pLength = vm.control("length", 0.5, range=[0.05, 1]) # fraction of each step being note on
+pCount = vm.control("count", 4, range=[1, 16]).floor() # number of arp notes
+pInterval = vm.control("interval", 3.33, range=[0, 12]) # semitones between each arp step
 
 # Follow the host position while playing. When stopped, the ramp continues
-# at the host tempo and restarts when a note arrives after an idle period.
+# at the host tempo and restarts when a note arrives after an idle period
 previous_gate = vm.value(0)
+phase = vm.value(0)
+previous_step = vm.value(-1)
 restart = (transport.play == 0) * (previous_gate == 0) * midi.onset
 previous_gate.write(midi.gate)
-beat = vm.op("lfoRamp", {"rate": transport.bpm / 60,
-                         "reset": vm.max(transport.play, restart),
-                         "reset phase": (transport.beatPos % 1) * transport.play})
-step = (beat * rate).floor() % 4
-interval = (step == 0) * 0 + (step == 1) * 4 + (step == 2) * 7 + (step == 3) * (12 * octave)
-phase = (beat * rate) % 1
 
-with vm.when(midi.gate * (phase < gate)):
-  vm.midi_event(output, {"type": "note", "note": midi.note + transpose + interval,
-                         "velocity": midi.velocity * velocity, "length": gate / rate})
+# Phase is measured in steps: rate sets the number of steps per beat, while
+# count wraps the note index after that many steps. While stopped, retain and
+# advance that position by the duration of each processed audio block.
+hostStep = (transport.beatPos * pRate) % pCount
+freeStep = (phase + transport.bpm / 60 * pRate * vm.timestep) % pCount
+stoppedStep = freeStep * (restart == 0)
+step = hostStep * transport.play + stoppedStep * (transport.play == 0)
+phase.write(step)
+
+stepInt = step.floor()
+newStep = stepInt != previous_step
+# Forget the last step while idle so the next held note starts immediately.
+previous_step.write(stepInt * midi.gate + -1 * (midi.gate == 0))
+
+with vm.when(midi.gate * newStep):
+  note = midi.note + (stepInt * pInterval).floor()
+  vm.midi_event(output, {"type": "note", "note": note,
+                         "velocity": midi.velocity, "length": pLength / pRate})

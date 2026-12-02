@@ -438,6 +438,23 @@ int main() {
         }
     }
 
+    // timestep is an implicit block-rate host source. Its value follows each
+    // internal processing block, including a short final block.
+    AudioVM::Processor timestepProcessor;
+    timestepProcessor.setup(10.f, 0, 1, 4);
+    timestepProcessor.loadFromJSON(R"({"version":1,"blocksize":4,"program":[
+        {"type":"toAudio","id":"signal","input":"timestep"},
+        {"type":"audioOut","id":"out","input":"signal"}
+    ]})");
+    float timestepOutput[6]{};
+    float* timestepOutputs[] = {timestepOutput};
+    timestepProcessor.process(nullptr, timestepOutputs, 6);
+    if (std::abs(timestepOutput[3] - 0.4f) > 1e-6f ||
+        std::abs(timestepOutput[5] - 0.2f) > 1e-6f) {
+        std::cerr << "timestep did not expose each internal block duration\n";
+        return 1;
+    }
+
     AudioVM::Processor transportProcessor;
     transportProcessor.setup(16.f, 1, 1, 16);
     transportProcessor.loadFromJSON(R"({"version":1,"program":[

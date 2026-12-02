@@ -26,8 +26,8 @@ int main() {
         !require("return dir == AudioVM::Port::In ? 2 : 1;") ||
         !require("in[0].data()[sample]") ||
         !require("in[1].value()") ||
-        !require("(v2 * v4)") ||
-        !require("out[0].data()[sample] = v5;")) {
+        !require("(v3 * v5)") ||
+        !require("out[0].data()[sample] = v6;")) {
         return 1;
     }
 

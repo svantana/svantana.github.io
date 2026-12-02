@@ -259,6 +259,9 @@ class VM:
         self.midiObj = Midi(self)
         self.midiObjects = {"midi": self.midiObj}
         self.transportObj = Transport(self)
+        # Implicit host source, analogous to vm.transport().  It is block-rate
+        # and contains the current internal processing block duration.
+        self.timestep = Operator(self, "const", "timestep")
         self.settings = {}
 
     def add(self, path, inputs=None, name=None, *, midi=None, _child=None):
