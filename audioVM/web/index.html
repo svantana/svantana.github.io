@@ -582,6 +582,21 @@
     let pendingGraph;
     let activationPromise;
     const controlValues = new Map();
+    const controlRecords = [];
+    const STORAGE_KEY = 'audiovm.state';
+    const loadSavedState = () => {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      } catch {
+        return {};
+      }
+    };
+    const saveState = changes => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadSavedState(), ...changes }));
+      } catch {}
+    };
+    const savedState = loadSavedState();
     const polyCount = document.querySelector('#poly-count');
     let audioContext;
     let audioNode;
@@ -592,7 +607,9 @@
     let inputGain;
     let inputAnalyser;
     let outputAnalyser;
-    let inputVolume = 0.5;
+    let inputVolume = Number.isFinite(savedState.inputVolume)
+      ? Math.max(0, Math.min(1, savedState.inputVolume))
+      : 0.5;
     let workletModuleReady;
     let nextWorkletRequestId = 1;
     const workletRequests = new Map();
@@ -603,7 +620,12 @@
     const pointerNotes = new Map();
     let baseOctave = 4;
     let webMidiAccess;
-    const transport = { bpm: 120, play: false, beatPos: 0, loopBeats: 4 };
+    const transport = {
+      bpm: Number.isFinite(savedState.bpm) && savedState.bpm > 0 ? savedState.bpm : 120,
+      play: false,
+      beatPos: 0,
+      loopBeats: Number.isFinite(savedState.loopBeats) && savedState.loopBeats >= 0 ? savedState.loopBeats : 4,
+    };
     const requestedPreset = new URLSearchParams(window.location.search).get('preset') || 'polysynth.py';
 
     const showError = message => { error.textContent = message; error.style.display = 'block'; };
@@ -718,8 +740,18 @@
       setValue(value, false, false);
       return { element: numbox, setValue };
     };
-    const renderControls = graph => {
+    const renderControls = (graph, { preserveValues = true } = {}) => {
+      const previousById = new Map();
+      if (preserveValues) {
+        for (const record of controlRecords) {
+          const value = controlValues.get(record.index);
+          if (!Number.isFinite(value)) continue;
+          if (!previousById.has(record.id)) previousById.set(record.id, []);
+          previousById.get(record.id).push({ value, defaultValue: record.defaultValue });
+        }
+      }
       controlValues.clear();
+      controlRecords.length = 0;
       const controlNodes = graph.program.filter(node => node.type === 'control');
       controls.replaceChildren();
       count.textContent = `${controlNodes.length} control${controlNodes.length === 1 ? '' : 's'}`;
@@ -746,8 +778,12 @@
           }
           target = groups.get(prefix);
         }
-        const value = Number(node.input) || 0;
         const [min, max, step] = sliderOptions(node);
+        const defaultValue = Math.max(min, Math.min(max, Number(node.input) || 0));
+        const previous = previousById.get(node.id)?.shift();
+        const rawValue = previous && previous.value !== previous.defaultValue ? previous.value : defaultValue;
+        const value = Math.max(min, Math.min(max, rawValue));
+        controlRecords.push({ id: node.id, index, defaultValue });
         const wrapper = document.createElement('div');
         wrapper.className = 'control';
         const label = prefix ? node.id.slice(separator + 1) : node.id;
@@ -789,6 +825,9 @@
     };
     const postTransport = changes => {
       Object.assign(transport, changes);
+      if ('bpm' in changes || 'loopBeats' in changes) {
+        saveState({ bpm: transport.bpm, loopBeats: transport.loopBeats });
+      }
       renderTransport();
       if (audioNode && processor) audioNode.port.postMessage({ type: 'transport', ...changes });
     };
@@ -1262,6 +1301,10 @@
       if (inputSource) stopInputSource();
       else startInputSource().catch(cause => showError(`Could not start input: ${cause.message}`));
     });
+    if (typeof savedState.inputSource === 'string' &&
+        [...audioInputSource.options].some(option => option.value === savedState.inputSource)) {
+      audioInputSource.value = savedState.inputSource;
+    }
     createNumbox({
       element: audioInputVolume,
       value: inputVolume,
@@ -1269,9 +1312,10 @@
       max: 1,
       step: 0.01,
       label: 'Input volume',
-      onInput: value => { inputVolume = value; updateInputVolume(); },
+      onInput: value => { inputVolume = value; updateInputVolume(); saveState({ inputVolume }); },
     });
     audioInputSource.addEventListener('change', () => {
+      saveState({ inputSource: audioInputSource.value });
       if (inputSource) startInputSource().catch(cause => showError(`Could not change input: ${cause.message}`));
       else stopInputSource();
     });
@@ -1332,7 +1376,7 @@
       sendNoteOff(`keyboard:${event.code}`);
     });
     window.addEventListener('blur', releaseAllNotes);
-    const loadPatch = async () => {
+    const loadPatch = async ({ preserveState = true } = {}) => {
       clearError();
       showWarnings([]);
       if (!resourcesReady) {
@@ -1353,8 +1397,8 @@
         releaseAllNotes();
         pendingGraph = parsed;
         processor = false;
-        Object.assign(transport, { bpm: 120, play: false, beatPos: 0, loopBeats: 4 });
-        renderControls(parsed);
+        if (!preserveState) Object.assign(transport, { play: false, beatPos: 0 });
+        renderControls(parsed, { preserveValues: preserveState });
         updatePianoVisibility(parsed);
         updateTransportVisibility(parsed);
         updateAudioInputVisibility(parsed);
@@ -1362,6 +1406,7 @@
         status.textContent = 'Patch ready';
         return;
       }
+      const wasPlaying = playButton.classList.contains('playing');
       try {
         status.textContent = 'Preparing audio worklet…';
         stop();
@@ -1381,13 +1426,17 @@
         processor = true;
         polyCount.hidden = loaded.voiceCapacity === 0;
         polyCount.textContent = `POLY 0/${loaded.voiceCapacity}`;
-        Object.assign(transport, { bpm: 120, play: false, beatPos: 0, loopBeats: 4 });
+        if (!preserveState) Object.assign(transport, { play: false, beatPos: 0 });
         postTransport(transport);
-        renderControls(parsed);
+        renderControls(parsed, { preserveValues: preserveState });
         updatePianoVisibility(parsed);
         updateTransportVisibility(parsed);
         updateAudioInputVisibility(parsed);
+        if (!preserveState && inputSource) stopInputSource();
         playButton.disabled = false;
+        if (preserveState && (wasPlaying || (transport.play && !transportBar.hidden))) {
+          await start();
+        }
         status.textContent = 'Patch loaded';
       } catch (cause) {
         showError(`AudioVM could not load this patch: ${cause.message}`);
@@ -1433,13 +1482,13 @@
           url.searchParams.set('preset', preset);
           history.replaceState(null, '', url);
         }
-        await loadPatch();
+        await loadPatch({ preserveState: false });
       } catch (cause) {
         showError(`Could not load preset: ${cause.message}`);
       }
     };
 
-    loadButton.addEventListener('click', loadPatch);
+    loadButton.addEventListener('click', () => loadPatch());
     playButton.addEventListener('click', () => {
       if (playButton.classList.contains('playing')) stop();
       else start().catch(cause => showError(`Could not start audio: ${cause.message}`));

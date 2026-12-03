@@ -8,7 +8,8 @@ transport = vm.transport()
 pRate = vm.control("rate", 4, range=[1, 16]).floor() # integer number of steps per beat
 pLength = vm.control("length", 0.5, range=[0.05, 1]) # fraction of each step being note on
 pCount = vm.control("count", 4, range=[1, 16]).floor() # number of arp notes
-pInterval = vm.control("interval", 3.33, range=[0, 12]) # semitones between each arp step
+pInterval = vm.control("interval", 3.5, range=[0, 12]) # semitones between each arp step
+pOffset = vm.control("offset", 0.3, range=[0, 0.99]) # semitones between each arp step
 
 # Follow the host position while playing. When stopped, the ramp continues
 # at the host tempo and restarts when a note arrives after an idle period
@@ -33,6 +34,6 @@ newStep = stepInt != previous_step
 previous_step.write(stepInt * midi.gate + -1 * (midi.gate == 0))
 
 with vm.when(midi.gate * newStep):
-  note = midi.note + (stepInt * pInterval).floor()
+  note = midi.note + (stepInt * pInterval + pOffset).floor()
   vm.midi_event(output, {"type": "note", "note": note,
                          "velocity": midi.velocity, "length": pLength / pRate})
