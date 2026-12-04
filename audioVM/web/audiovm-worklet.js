@@ -46,6 +46,14 @@ class AudioVMProcessor extends AudioWorkletProcessor {
     this.cpuBusyMilliseconds = 0;
     this.cpuAudioMilliseconds = 0;
     this.lastStatsTime = 0;
+    this.transportBpm = 120;
+    this.transportPlay = false;
+    this.transportLoopBeats = 4;
+    this.metronomeVolume = 0;
+    this.lastBeatIndex = -1;
+    this.clickEnv = 0;
+    this.clickPhase = 0;
+    this.clickFreq = 1000;
     this.port.onmessage = event => this.handleMessage(event.data);
     this.port.postMessage({ type: 'status', message: 'Audio worklet ready' });
   }
@@ -105,6 +113,8 @@ class AudioVMProcessor extends AudioWorkletProcessor {
         this.inputPointer = this.wasm._malloc(this.blockSize * this.inputChannels * 4);
         this.outputPointer = this.wasm._malloc(this.blockSize * this.outputChannels * 4);
         this.heap = new Float32Array(this.wasm.HEAPU8.buffer);
+        this.lastBeatIndex = -1;
+        this.clickEnv = 0;
         this.port.postMessage({ type: 'loaded', requestId: message.requestId, sampleRate, blockSize: this.blockSize,
           voiceCapacity: this.wasm._audiovm_get_voice_capacity(this.processor) });
       } else if (message.type === 'control' && this.processor) {
@@ -112,10 +122,26 @@ class AudioVMProcessor extends AudioWorkletProcessor {
       } else if (message.type === 'midi' && this.processor) {
         this.wasm._audiovm_midi_event(this.processor, message.status, message.data1, message.data2);
       } else if (message.type === 'transport' && this.processor) {
-        if (Number.isFinite(message.bpm)) this.wasm._audiovm_set_bpm(this.processor, message.bpm);
-        if (typeof message.play === 'boolean') this.wasm._audiovm_set_play(this.processor, message.play ? 1 : 0);
-        if (Number.isFinite(message.beatPos)) this.wasm._audiovm_set_beat_pos(this.processor, message.beatPos);
-        if (Number.isFinite(message.loopBeats)) this.wasm._audiovm_set_loop(this.processor, message.loopBeats);
+        if (Number.isFinite(message.bpm)) {
+          this.transportBpm = message.bpm;
+          this.wasm._audiovm_set_bpm(this.processor, message.bpm);
+        }
+        if (typeof message.play === 'boolean') {
+          this.transportPlay = message.play;
+          if (!message.play) this.lastBeatIndex = -1;
+          this.wasm._audiovm_set_play(this.processor, message.play ? 1 : 0);
+        }
+        if (Number.isFinite(message.beatPos)) {
+          this.lastBeatIndex = -1;
+          this.wasm._audiovm_set_beat_pos(this.processor, message.beatPos);
+        }
+        if (Number.isFinite(message.loopBeats)) {
+          this.transportLoopBeats = message.loopBeats;
+          this.wasm._audiovm_set_loop(this.processor, message.loopBeats);
+        }
+        if (Number.isFinite(message.metronome)) {
+          this.metronomeVolume = Math.max(0, Math.min(1, message.metronome));
+        }
       }
     } catch (cause) {
       this.port.postMessage({ type: 'error', requestId: message.requestId, message: cause.message || String(cause) });
@@ -143,10 +169,38 @@ class AudioVMProcessor extends AudioWorkletProcessor {
       heap.fill(0, inputOffset, inputOffset + frames);
       if (source) heap.set(source.subarray(0, frames), inputOffset);
     }
+    const beatStart = this.wasm._audiovm_get_beat_pos(this.processor);
     this.wasm._audiovm_process(this.processor, this.inputPointer, this.outputPointer, frames, this.inputChannels, this.outputChannels);
     for (let channel = 0; channel < output.length; ++channel) {
       const offset = (this.outputPointer >> 2) + channel * frames;
       output[channel].set(heap.subarray(offset, offset + frames));
+    }
+    if ((this.transportPlay && this.metronomeVolume > 0) || this.clickEnv > 1e-4) {
+      const beatsPerSample = this.transportPlay ? this.transportBpm / (60 * sampleRate) : 0;
+      const decay = Math.exp(-1 / (sampleRate * 0.008));
+      for (let i = 0; i < frames; ++i) {
+        if (this.transportPlay && this.metronomeVolume > 0) {
+          let sampleBeat = beatStart + i * beatsPerSample;
+          if (this.transportLoopBeats > 0) sampleBeat %= this.transportLoopBeats;
+          const beatIndex = Math.floor(sampleBeat);
+          if (beatIndex !== this.lastBeatIndex) {
+            this.lastBeatIndex = beatIndex;
+            const isDownbeat = beatIndex % 4 === 0;
+            this.clickFreq = isDownbeat ? 1568 : 1046;
+            this.clickEnv = isDownbeat ? 1.0 : 0.7;
+            this.clickPhase = 0;
+          }
+        }
+        if (this.clickEnv > 1e-4) {
+          const click = Math.sin(2 * Math.PI * this.clickPhase) * this.clickEnv * this.metronomeVolume * 0.8;
+          for (let channel = 0; channel < output.length; ++channel) {
+            output[channel][i] += click;
+          }
+          this.clickPhase += this.clickFreq / sampleRate;
+          if (this.clickPhase >= 1) this.clickPhase -= 1;
+          this.clickEnv *= decay;
+        }
+      }
     }
 
     this.cpuBusyMilliseconds += Math.max(0, this.now() - start);

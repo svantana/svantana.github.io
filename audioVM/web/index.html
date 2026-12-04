@@ -70,7 +70,7 @@
     #audio-stats[hidden] { display:none; }
     #cpu-load { min-width:30px; color:var(--accent); text-align:right; }
     #audio-format { padding-left:5px; border-left:1px solid var(--border); }
-    #controls { flex:1; min-height:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(112px, 1fr)); align-content:start; gap:10px; padding:12px 14px 28px; overflow:auto; }
+    #controls { flex:1; min-height:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(90px, 1fr)); align-content:start; gap:8px; padding:10px 12px 24px; overflow:auto; }
     #analysis-panel { flex:none; height:164px; display:flex; border-top:1px solid var(--border); background:var(--analysis); }
     #poly-count { flex:none; padding:4px 10px; border-top:1px solid var(--border); background:var(--analysis); color:var(--muted); font:11px ui-monospace, monospace; }
     #poly-count[hidden] { display:none; }
@@ -88,26 +88,24 @@
     #transport-bar { flex:none; min-height:58px; padding:10px 14px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border); background:var(--panel); }
     #transport-bar[hidden] { display:none; }
     #transport-bar label { color:var(--muted); font-size:12px; }
-    #transport-bar input { width:68px; min-width:0; border:1px solid var(--border); border-radius:5px; background:var(--surface-raised); color:var(--text); padding:6px 7px; font:inherit; }
-    #transport-bar .transport-stepper { display:flex; width:82px; min-width:0; }
-    #transport-bar .transport-stepper input { width:60px; border-radius:5px 0 0 5px; }
-    #transport-bar .transport-stepper-buttons { display:flex; width:22px; flex-direction:column; }
-    #transport-bar .transport-stepper-buttons button { height:19px; border-radius:0; padding:0; font-size:10px; line-height:1; }
-    #transport-bar .transport-stepper-buttons button:first-child { border-radius:0 5px 0 0; }
-    #transport-bar .transport-stepper-buttons button + button { border-top:0; border-radius:0 0 5px 0; }
+    #transport-toggle, #transport-bpm, #transport-loop, #transport-position, #transport-metronome { height:40px; box-sizing:border-box; flex:none; }
+    #transport-toggle { min-width:40px; padding:0 12px; }
+    #transport-bpm, #transport-loop, #transport-metronome { width:56px; }
+    #transport-position { width:68px; display:grid; grid-template-rows:auto auto; align-content:center; gap:2px; padding:5px 7px; border:1px solid var(--border); border-radius:5px; background:var(--surface-raised); }
     #transport-toggle.running { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
-    .numbox { --value-fill:0%; position:relative; isolation:isolate; display:grid; grid-template-rows:auto auto; align-content:center; gap:3px; min-width:0; min-height:48px; padding:8px 9px; overflow:hidden; border:1px solid var(--border); border-radius:5px; background:var(--surface-raised); cursor:ns-resize; touch-action:none; }
+    .numbox { --value-fill:0%; position:relative; isolation:isolate; display:grid; grid-template-rows:auto auto; align-content:center; gap:2px; min-width:0; min-height:38px; padding:5px 7px; overflow:hidden; border:1px solid var(--border); border-radius:5px; background:var(--surface-raised); cursor:ns-resize; touch-action:none; }
     .numbox::before { position:absolute; z-index:-1; inset:0 auto 0 0; width:var(--value-fill); background:var(--accent); opacity:.22; content:""; }
     .numbox-name, .numbox-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .numbox-name { color:var(--muted); font-size:11px; font-weight:600; }
-    .numbox-value { color:var(--text); font:13px ui-monospace, monospace; }
-    .numbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .numbox-name { color:var(--muted); font-size:10px; font-weight:600; }
+    .numbox-value { color:var(--text); font:11px/14px ui-monospace, monospace; height:14px; }
+    .numbox .numbox-input { width:100%; min-width:0; height:14px; padding:0; margin:0; border:0; outline:none; background:transparent; color:var(--text); font:11px/14px ui-monospace, monospace; box-sizing:border-box; }
+    .numbox:focus-visible, .numbox:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
     .empty { color:var(--muted); margin:8px 0; }
     #controls .empty { grid-column:1 / -1; }
-    .control-group { grid-column:1 / -1; min-width:0; border:1px solid var(--border); border-radius:6px; padding:0 10px 10px; }
-    .control-group h3 { margin:0; padding:8px 4px 0; color:var(--muted); font-size:12px; font-weight:600; }
-    .control-group-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(112px, 1fr)); gap:10px; }
-    .control { min-width:0; padding:10px; }
+    .control-group { grid-column:1 / -1; min-width:0; border:1px solid var(--border); border-radius:6px; padding:0 8px 8px; }
+    .control-group h3 { margin:0; padding:6px 4px 0; color:var(--muted); font-size:11px; font-weight:600; }
+    .control-group-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(90px, 1fr)); gap:8px; }
+    .control { min-width:0; padding:6px; }
     .control .numbox { width:100%; box-sizing:border-box; }
     input[type=range] { width:100%; accent-color:var(--accent); }
     #error, #warning { display:none; margin:0; padding:9px 14px; font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; }
@@ -168,18 +166,13 @@
       <span id="control-count" hidden>0 controls</span>
       <div id="transport-bar" hidden aria-label="Transport">
         <button id="transport-toggle" type="button" aria-label="Play transport">▶</button>
-        <label for="transport-bpm">BPM</label>
-        <input id="transport-bpm" type="number" min="1" max="999" step="1" value="120" inputmode="numeric" lang="en-US">
-        <label for="transport-position">Beat</label>
-        <span class="transport-stepper">
-          <input id="transport-position" type="text" value="0" inputmode="decimal" aria-label="Beat position, using a period as the decimal separator">
-          <span class="transport-stepper-buttons">
-            <button type="button" data-transport-position-step="1" aria-label="Increase beat position">▴</button>
-            <button type="button" data-transport-position-step="-1" aria-label="Decrease beat position">▾</button>
-          </span>
-        </span>
-        <label for="transport-loop">Loop</label>
-        <input id="transport-loop" type="number" min="0" step="1" value="4" inputmode="numeric" lang="en-US" aria-label="Loop length in beats; zero disables looping">
+        <div id="transport-bpm" class="numbox" role="slider" tabindex="0" aria-label="BPM"></div>
+        <div id="transport-position" aria-label="Beat position">
+          <span class="numbox-name">Beat</span>
+          <span id="transport-position-value" class="numbox-value">1.1.1</span>
+        </div>
+        <div id="transport-loop" class="numbox" role="slider" tabindex="0" aria-label="Loop"></div>
+        <div id="transport-metronome" class="numbox" role="slider" tabindex="0" aria-label="Metronome volume"></div>
       </div>
       <div id="audio-input-bar" hidden>
         <label for="audio-input-source">Input</label>
@@ -256,8 +249,9 @@
     const transportBar = document.querySelector('#transport-bar');
     const transportToggle = document.querySelector('#transport-toggle');
     const transportBpm = document.querySelector('#transport-bpm');
-    const transportPosition = document.querySelector('#transport-position');
+    const transportPosition = document.querySelector('#transport-position-value');
     const transportLoop = document.querySelector('#transport-loop');
+    const transportMetronome = document.querySelector('#transport-metronome');
     const audioInputBar = document.querySelector('#audio-input-bar');
     const audioInputSource = document.querySelector('#audio-input-source');
     const audioInputVolume = document.querySelector('#audio-input-volume');
@@ -621,10 +615,11 @@
     let baseOctave = 4;
     let webMidiAccess;
     const transport = {
-      bpm: Number.isFinite(savedState.bpm) && savedState.bpm > 0 ? savedState.bpm : 120,
+      bpm: Number.isFinite(savedState.bpm) && savedState.bpm >= 1 && savedState.bpm <= 300 ? savedState.bpm : 120,
       play: false,
       beatPos: 0,
-      loopBeats: Number.isFinite(savedState.loopBeats) && savedState.loopBeats >= 0 ? savedState.loopBeats : 4,
+      loopBeats: Number.isFinite(savedState.loopBeats) && savedState.loopBeats >= 1 && savedState.loopBeats <= 16 ? savedState.loopBeats : 4,
+      metronome: Number.isFinite(savedState.metronome) ? Math.max(0, Math.min(1, savedState.metronome)) : 0,
     };
     const requestedPreset = new URLSearchParams(window.location.search).get('preset') || 'polysynth.py';
 
@@ -703,34 +698,85 @@
       display.className = 'numbox-value';
       numbox.replaceChildren(name, display);
       let currentValue;
+      let isEditing = false;
       const precision = Math.max(0, Math.min(6, Math.ceil(-Math.log10(step))));
+      const formatValue = val => {
+        const fixed = val.toFixed(precision);
+        return Math.abs(val - Number(fixed)) < 1e-9 ? fixed : String(Number(val.toFixed(6)));
+      };
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'numbox-input';
+      input.inputMode = 'decimal';
+      input.setAttribute('aria-label', label);
       const setValue = (nextValue, notify = true, snap = true) => {
         const clamped = Math.max(min, Math.min(max, nextValue));
         const snapped = Math.round((clamped - min) / step) * step + min;
         currentValue = snap ? Math.max(min, Math.min(max, snapped)) : clamped;
         const progress = (currentValue - min) / (max - min);
-        const text = currentValue.toFixed(precision);
+        const text = formatValue(currentValue);
         numbox.style.setProperty('--value-fill', `${progress * 100}%`);
         numbox.setAttribute('aria-valuenow', currentValue);
         numbox.setAttribute('aria-valuetext', text);
         display.textContent = text;
         if (notify) onInput(currentValue);
       };
-      let dragStartY, dragStartValue;
+      const closeInput = (commit, refocus = false) => {
+        if (!isEditing) return;
+        isEditing = false;
+        if (commit) {
+          const text = input.value.trim().replace(',', '.');
+          const parsed = text === '' ? NaN : Number(text);
+          if (Number.isFinite(parsed)) setValue(parsed, true, false);
+        }
+        if (input.parentNode === numbox) numbox.replaceChild(display, input);
+        if (refocus) numbox.focus();
+      };
+      const openInput = () => {
+        if (isEditing) return;
+        isEditing = true;
+        input.value = formatValue(currentValue);
+        numbox.replaceChild(input, display);
+        input.focus();
+        input.select();
+      };
+      input.addEventListener('pointerdown', event => event.stopPropagation());
+      input.addEventListener('keydown', event => {
+        event.stopPropagation();
+        if (event.key === 'Enter') { event.preventDefault(); closeInput(true, true); }
+        else if (event.key === 'Escape') { event.preventDefault(); closeInput(false, true); }
+      });
+      input.addEventListener('keyup', event => event.stopPropagation());
+      input.addEventListener('blur', () => closeInput(true));
+      let dragStartX, dragStartY, dragStartValue, didDrag;
       numbox.addEventListener('pointerdown', event => {
+        if (isEditing || event.button > 0) return;
         event.preventDefault();
+        dragStartX = event.clientX;
         dragStartY = event.clientY;
         dragStartValue = currentValue;
+        didDrag = false;
         numbox.setPointerCapture(event.pointerId);
       });
       numbox.addEventListener('pointermove', event => {
         if (!numbox.hasPointerCapture(event.pointerId)) return;
+        if (!didDrag && Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) < 4) return;
+        didDrag = true;
         const distance = (dragStartY - event.clientY) / 160;
         const magnitude = (Math.exp(3 * Math.abs(distance)) - 1) / (Math.exp(3) - 1);
         setValue(dragStartValue + Math.sign(distance) * magnitude * (max - min));
       });
-      numbox.addEventListener('pointerup', event => numbox.releasePointerCapture(event.pointerId));
+      numbox.addEventListener('pointerup', event => {
+        if (!numbox.hasPointerCapture(event.pointerId)) return;
+        numbox.releasePointerCapture(event.pointerId);
+        if (!didDrag) openInput();
+      });
+      numbox.addEventListener('pointercancel', event => {
+        if (numbox.hasPointerCapture(event.pointerId)) numbox.releasePointerCapture(event.pointerId);
+      });
       numbox.addEventListener('keydown', event => {
+        if (isEditing) return;
+        if (event.key === 'Enter') { event.preventDefault(); openInput(); return; }
         const increment = event.shiftKey ? step * 10 : step;
         if (event.key === 'ArrowUp' || event.key === 'ArrowRight') { event.preventDefault(); setValue(currentValue + increment); }
         if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') { event.preventDefault(); setValue(currentValue - increment); }
@@ -815,18 +861,26 @@
       if (Array.isArray(value)) return value.some(containsTransportReference);
       return value && typeof value === 'object' && Object.values(value).some(containsTransportReference);
     };
+    const formatBeatPos = beatPos => {
+      const sixteenths = Math.floor(Math.max(0, beatPos) * 4 + 1e-6);
+      const bar = Math.floor(sixteenths / 16) + 1;
+      const beat = Math.floor((sixteenths % 16) / 4) + 1;
+      const sixteenth = (sixteenths % 4) + 1;
+      return `${bar}.${beat}.${sixteenth}`;
+    };
     const renderTransport = () => {
-      if (document.activeElement !== transportBpm) transportBpm.value = transport.bpm;
-      if (document.activeElement !== transportPosition) transportPosition.value = transport.beatPos.toFixed(3);
-      if (document.activeElement !== transportLoop) transportLoop.value = transport.loopBeats;
+      transportBpmControl.setValue(transport.bpm, false, false);
+      transportPosition.textContent = formatBeatPos(transport.beatPos);
+      transportLoopControl.setValue(transport.loopBeats, false, false);
+      transportMetronomeControl.setValue(transport.metronome, false, false);
       transportToggle.textContent = transport.play ? '❚❚' : '▶';
       transportToggle.classList.toggle('running', transport.play);
       transportToggle.setAttribute('aria-label', transport.play ? 'Pause transport' : 'Play transport');
     };
     const postTransport = changes => {
       Object.assign(transport, changes);
-      if ('bpm' in changes || 'loopBeats' in changes) {
-        saveState({ bpm: transport.bpm, loopBeats: transport.loopBeats });
+      if ('bpm' in changes || 'loopBeats' in changes || 'metronome' in changes) {
+        saveState({ bpm: transport.bpm, loopBeats: transport.loopBeats, metronome: transport.metronome });
       }
       renderTransport();
       if (audioNode && processor) audioNode.port.postMessage({ type: 'transport', ...changes });
@@ -850,7 +904,7 @@
     const ensureAudioWorklet = async () => {
       if (!audioContext) audioContext = new AudioContext();
       if (!workletModuleReady) {
-        workletModuleReady = audioContext.audioWorklet.addModule('./audiovm-worklet.js');
+        workletModuleReady = audioContext.audioWorklet.addModule('./audiovm-worklet.js?v=2');
       }
       await workletModuleReady;
       if (audioNode) return;
@@ -951,30 +1005,32 @@
       if (play) start().catch(cause => showError(`Could not start audio: ${cause.message}`));
     };
     transportToggle.addEventListener('click', toggleTransport);
-    transportBpm.addEventListener('change', () => {
-      const bpm = Number(transportBpm.value);
-      if (Number.isFinite(bpm) && bpm > 0) postTransport({ bpm }); else renderTransport();
+    const transportBpmControl = createNumbox({
+      element: transportBpm,
+      value: transport.bpm,
+      min: 1,
+      max: 300,
+      step: 1,
+      label: 'BPM',
+      onInput: bpm => postTransport({ bpm }),
     });
-    transportPosition.addEventListener('change', () => {
-      const beatPos = Number(transportPosition.value);
-      if (Number.isFinite(beatPos)) postTransport({ beatPos }); else renderTransport();
+    const transportLoopControl = createNumbox({
+      element: transportLoop,
+      value: transport.loopBeats,
+      min: 1,
+      max: 16,
+      step: 1,
+      label: 'Loop',
+      onInput: loopBeats => postTransport({ loopBeats }),
     });
-    const stepTransportPosition = amount => {
-      const beatPos = Number(transportPosition.value);
-      postTransport({ beatPos: (Number.isFinite(beatPos) ? beatPos : transport.beatPos) + amount });
-    };
-    document.querySelectorAll('[data-transport-position-step]').forEach(button => {
-      button.addEventListener('click', () => stepTransportPosition(Number(button.dataset.transportPositionStep)));
-    });
-    transportPosition.addEventListener('keydown', event => {
-      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-        event.preventDefault();
-        stepTransportPosition(event.key === 'ArrowUp' ? 1 : -1);
-      }
-    });
-    transportLoop.addEventListener('change', () => {
-      const loopBeats = Number(transportLoop.value);
-      if (Number.isFinite(loopBeats) && loopBeats >= 0) postTransport({ loopBeats }); else renderTransport();
+    const transportMetronomeControl = createNumbox({
+      element: transportMetronome,
+      value: transport.metronome,
+      min: 0,
+      max: 1,
+      step: 0.01,
+      label: 'Click',
+      onInput: metronome => postTransport({ metronome }),
     });
     const keyboardRange = [...keyboardSemitones.values()];
     const keyboardMaxSemitone = Math.max(...keyboardRange);
