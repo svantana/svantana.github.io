@@ -227,17 +227,19 @@ class PatchInstance(Operator):
 
 class PendingPatch:
     """An included patch awaiting its first audio input."""
-    def __init__(self, vm, path, inputs, name, child, port, midi):
+    def __init__(self, vm, path, inputs, controls, name, child, port, midi):
         self.vm, self.path, self.inputs = vm, path, inputs
-        self.name, self.child, self.port = name, child, port
-        self.midi = midi
+        self.controls, self.name, self.child = controls, name, child
+        self.port, self.midi = port, midi
         self.connected = False
 
     def __call__(self, signal):
         if self.connected:
             raise TypeError('This patch already has an input')
-        instance = self.vm.add(self.path, {**self.inputs, self.port: signal},
-                               self.name, midi=self.midi, _child=self.child)
+        instance = self.vm.add(self.path, self.controls, self.name,
+                               midi=self.midi,
+                               inputs={**self.inputs, self.port: signal},
+                               _child=self.child)
         self.connected = True
         self.outputs = instance.outputs
         if not self.outputs:
@@ -264,12 +266,19 @@ class VM:
         self.timestep = Operator(self, "const", "timestep")
         self.settings = {}
 
-    def add(self, path, inputs=None, name=None, *, midi=None, _child=None):
-        """Include a standalone patch, connecting its named audio and MIDI ports.
+    def add(self, path, controls=None, name=None, *, midi=None, inputs=None, _child=None):
+        """Include a standalone patch, connecting its ports and setting controls.
 
-        Outputs are available by name in the returned object's ``outputs``.
-        Paths are relative to the script containing the call.
+        ``controls`` maps control names inside the included script to their
+        initial values, like the input dictionary accepted by :meth:`op`.
+        Audio inputs are supplied by name through ``inputs`` or by calling the
+        returned object. Outputs are available by name in the returned
+        object's ``outputs``. Paths are relative to the script containing the
+        call.
         """
+        controls = {} if controls is None else dict(controls)
+        if any(not isinstance(control, str) or not control for control in controls):
+            raise TypeError('Control names must be non-empty strings')
         inputs = {} if inputs is None else dict(inputs)
         midi = {} if midi is None else dict(midi)
         if any(not isinstance(port, str) or not port for port in midi):
@@ -295,6 +304,10 @@ class VM:
             finally:
                 VM._active_includes = active
 
+        control_names = {op.name for op in child.program if op.type == 'control'}
+        unknown_controls = set(controls) - control_names
+        if unknown_controls:
+            raise ValueError(f'{path} controls: unknown {sorted(unknown_controls)}')
         ports = [op for op in child.program if op.type == 'audioIn']
         midi_ports = [op for op in child.program if op.type == 'midiBuffer']
         midi_output_names = {op.properties.get('target') for op in child.program if op.type == 'midiOut'}
@@ -308,7 +321,8 @@ class VM:
             midi.setdefault(port, self.midiObj)
         expected = {op.name for op in ports}
         if ports and set(inputs) == expected - {ports[0].name}:
-            return PendingPatch(self, path, inputs, name, child, ports[0].name, midi)
+            return PendingPatch(self, path, inputs, controls, name, child,
+                                ports[0].name, midi)
         if set(inputs) != expected:
             raise ValueError(f'{path} audio inputs: expected {sorted(expected)}, got {sorted(inputs)}')
         prefix = name if name is not None else os.path.splitext(os.path.basename(path))[0]
@@ -351,6 +365,14 @@ class VM:
             clone.vm = self
             clone.name = ids[op.name]
             clone.input = translate(op.input)
+            if op.type == 'control' and op.name in controls:
+                clone.input = controls[op.name]
+                if isinstance(clone.input, Value):
+                    clone.input = clone.input._snapshot().name
+                elif isinstance(clone.input, Operator):
+                    if clone.input.vm is not self:
+                        raise ValueError('Cannot mix different DSP vms')
+                    clone.input = clone.input.name
             clone.properties = translate(op.properties)
             self.program.append(clone)
         for port in midi_ports:

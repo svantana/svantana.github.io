@@ -55,13 +55,42 @@ class OperatorCallTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, 'already has an input'):
             effect(source)
 
+    def test_include_controls_match_controls_inside_linked_script(self):
+        vm = VM()
+        path = str(Path(__file__).resolve().parents[1] / "web/presets/acid bass.py")
+        vm.add(path, {"cutoff": 0.25, "resonance": 0.75}, name="bass")
+        controls = {
+            op.name: op.input for op in vm.program if op.type == "control"
+        }
+        self.assertEqual(controls["bass.cutoff"], 0.25)
+        self.assertEqual(controls["bass.resonance"], 0.75)
+        self.assertEqual(controls["bass.pulse"], 0)
+
+    def test_include_controls_are_passed_through_pending_patch(self):
+        vm = VM()
+        source = vm.op("oscAnalog", {"note": 60})
+        path = str(Path(__file__).resolve().parents[1] / "web/presets/reverbFDN.py")
+        reverb = vm.add(path, {"mix": 0.25}, name="reverb")
+        output = reverb(source)
+        controls = {
+            op.name: op.input for op in vm.program if op.type == "control"
+        }
+        self.assertEqual(controls["reverb.mix"], 0.25)
+        self.assertEqual(output.type, "port")
+
+    def test_include_rejects_unknown_controls(self):
+        vm = VM()
+        path = str(Path(__file__).resolve().parents[1] / "web/presets/acid bass.py")
+        with self.assertRaisesRegex(ValueError, "controls: unknown"):
+            vm.add(path, {"missing": 1})
+
     def test_include_defaults_to_filename_and_rejects_duplicate_instance(self):
         vm = VM()
         path = str(Path(__file__).resolve().parents[1] / "web/presets/acid bass.py")
         patch = vm.add(path)
         self.assertIn("audio", patch.outputs)
         self.assertEqual((patch * 0.5).input[0], patch.outputs['audio'].name)
-        self.assertTrue(any(op.name == "acid bass.wave" for op in vm.program))
+        self.assertTrue(any(op.name == "acid bass.oscAnalog1" for op in vm.program))
         with self.assertRaisesRegex(ValueError, "conflicts"):
             vm.add(path)
 

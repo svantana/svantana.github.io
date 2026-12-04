@@ -6,11 +6,11 @@ numDelays = 4 # global fixed setting
 
 # UI-exposed control parameters
 pWet = vm.control("mix", 0.5)
-pSize = vm.control("size", 0.8, range=[0.1, 1.0])
+pSize = vm.control("size", 0.5, range=[0.1, 1.0])
 pDecay = vm.control("decay", 0.5)
 pDamp = vm.control("damping", 0)
-pRate = vm.control("lfo rate", 0.6, range=[0.01, 5])
-pDepth = vm.control("lfo depth", 2, range=[0,10])
+pRate = vm.control("lfo rate", 1, range=[0.01, 5])
+pDepth = vm.control("lfo depth", 1, range=[0,10])
 
 damp = 4*(1.1-pDecay)**2
 dampHi = damp + 4 * pDamp

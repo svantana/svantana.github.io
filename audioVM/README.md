@@ -27,14 +27,14 @@ It is independent of transport playback, tempo, and loop position.
 ## Combining patches
 
 A standalone patch can expose named `audioIn` and `audioOut` nodes. Include
-it in another patch with `vm.add`, supplying each input by its node ID and
-using its outputs by ID. Paths are relative to the including script (in the
-browser, relative to the presets directory). For example, see
+it in another patch with `vm.add`, optionally setting its controls by name and
+supplying audio inputs by node ID. Paths are relative to the including script
+(in the browser, relative to the presets directory). For example, see
 [`composite.py`](web/presets/composite.py):
 
 ```python
-bass = vm.add("acid bass.py", name="bass")
-reverb = vm.add("reverbFDN.py", name="reverb")(bass)
+bass = vm.add("acid bass.py", {"cutoff": 0.4}, name="bass")
+reverb = vm.add("reverbFDN.py", {"mix": 0.3}, name="reverb")(bass)
 vm.op("audioOut", reverb)
 ```
 
