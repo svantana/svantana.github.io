@@ -117,6 +117,13 @@
       const compiled = await python.compile(await response.text());
       const graph = JSON.parse(compiled.graph);
       const ops = Array.isArray(graph.program) ? graph.program.length : 0;
+      const controlRanges = graph.program.filter(entry => entry.type === 'control').map(entry => {
+        const range = entry.range || [0, 1];
+        if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isFinite) || range[0] >= range[1]) {
+          throw new Error('Invalid control range');
+        }
+        return range;
+      });
       setCell(row, 1, ops);
 
       const processor = wasm._audiovm_create();
@@ -128,6 +135,7 @@
           throw new Error(readWasmString(wasm._audiovm_get_last_error()) || 'AudioVM rejected the patch');
         }
         const controls = wasm._audiovm_get_num_controls(processor);
+        if (controlRanges.length !== controls) throw new Error('Control range count does not match controls');
         setCell(row, 2, controls);
         for (let control = 0; control < controls; control++) {
           if (!Number.isFinite(wasm._audiovm_get_control_value(processor, control))) {
@@ -152,7 +160,10 @@
               heap[inputOffset + channel * frames + sample] = 0.25 * Math.sin(2 * Math.PI * 440 * (inputSample + sample) / sampleRate);
             }
           }
-          for (let control = 0; control < controls; control++) wasm._audiovm_set_control_value(processor, control, random());
+          for (let control = 0; control < controls; control++) {
+            const [minimum, maximum] = controlRanges[control];
+            wasm._audiovm_set_control_value(processor, control, minimum + (maximum - minimum) * random());
+          }
           for (let index = noteOffs.length - 1; index >= 0; index--) {
             if (noteOffs[index].frame <= inputSample) {
               wasm._audiovm_midi_event(processor, 0x80, noteOffs[index].note, 0);

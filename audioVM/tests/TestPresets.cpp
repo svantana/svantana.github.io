@@ -66,6 +66,37 @@ uint32_t seedFor(const std::string& text) {
     return seed;
 }
 
+std::vector<std::pair<float, float>> controlRanges(const picojson::array& program) {
+    std::vector<std::pair<float, float>> ranges;
+    for (const picojson::value& entry : program) {
+        if (!entry.is<picojson::object>()) continue;
+        const picojson::object& object = entry.get<picojson::object>();
+        const auto type = object.find("type");
+        if (type == object.end() || !type->second.is<std::string>() ||
+            type->second.get<std::string>() != "control") continue;
+
+        float minimum = 0.f;
+        float maximum = 1.f;
+        const auto range = object.find("range");
+        if (range != object.end()) {
+            if (!range->second.is<picojson::array>()) {
+                throw std::runtime_error("control range must be an array");
+            }
+            const picojson::array& values = range->second.get<picojson::array>();
+            if (values.size() != 2 || !values[0].is<double>() || !values[1].is<double>()) {
+                throw std::runtime_error("control range must contain two numbers");
+            }
+            minimum = static_cast<float>(values[0].get<double>());
+            maximum = static_cast<float>(values[1].get<double>());
+            if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum >= maximum) {
+                throw std::runtime_error("control range is invalid");
+            }
+        }
+        ranges.emplace_back(minimum, maximum);
+    }
+    return ranges;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -99,6 +130,7 @@ int main(int argc, char* argv[]) {
             std::cerr << presetName << ": missing program array\n";
             return 1;
         }
+        const auto controlRange = controlRanges(programIt->second.get<picojson::array>());
         // Mix the run seed with the preset JSON so
         // every preset has a distinct, reproducible fuzz stream for that run.
         std::mt19937 random(seedFor(json) ^ runSeed);
@@ -108,6 +140,9 @@ int main(int argc, char* argv[]) {
 
         const int numProcessOps = processor.getNumProcessOps();
         const int numControls = processor.getNumControls();
+        if (controlRange.size() != static_cast<size_t>(numControls)) {
+            throw std::runtime_error("control range count does not match controls");
+        }
         for (int index = 0; index < numControls; ++index) {
             const float value = processor.getControlValue(index);
             if (!std::isfinite(value)) {
@@ -135,7 +170,8 @@ int main(int argc, char* argv[]) {
         // sample rate does not divide the render length by the block size.
         while (inputSample < totalFrames) {
             for (int control = 0; control < numControls; ++control) {
-                processor.setControlValue(control, controlValue(random));
+                const auto [minimum, maximum] = controlRange[control];
+                processor.setControlValue(control, minimum + (maximum - minimum) * controlValue(random));
             }
             for (auto it = noteOffs.begin(); it != noteOffs.end();) {
                 if (it->first > inputSample) {

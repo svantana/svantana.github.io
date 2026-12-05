@@ -1,11 +1,11 @@
 import audioVM
 vm = audioVM.VM()
 
-audio = vm.add("808.py")
-audio = vm.add("reverbFDN.py", {"mix": 0.3, "decay": 0.1})(audio)
-audio = vm.add("compressor.py")(audio)
+x = vm.add("808.py")
+x = vm.add("reverbFDN.py", {"mix": 0.3, "decay": 0.1})(x)
+x = vm.add("compressor.py")(x)
 
 pDrive = vm.control("drive", 2, range=[0.1, 10])
-audio = vm.op("saturation", {"pre-gain": pDrive, "post-gain": .3+1/pDrive})(audio)
+x = vm.op("saturation", {"pre-gain": pDrive, "post-gain": .3+1/pDrive})(x)
 
-vm.op("audioOut", audio)
+vm.op("audioOut", x)

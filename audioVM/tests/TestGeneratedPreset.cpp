@@ -1,4 +1,5 @@
 #include "GeneratedPreset.h"
+#include "../cpp/libs/picojson.h"
 
 #include <algorithm>
 #include <chrono>
@@ -30,6 +31,46 @@ uint32_t seedFor(const std::string& text) {
         seed *= 16777619u;
     }
     return seed;
+}
+
+std::vector<std::pair<float, float>> controlRanges(const std::string& json) {
+    picojson::value root;
+    const std::string error = picojson::parse(root, json);
+    if (!error.empty() || !root.is<picojson::object>()) {
+        throw std::runtime_error("invalid program JSON for generated benchmark");
+    }
+    const picojson::object& programRoot = root.get<picojson::object>();
+    const auto program = programRoot.find("program");
+    if (program == programRoot.end() || !program->second.is<picojson::array>()) {
+        throw std::runtime_error("missing program array for generated benchmark");
+    }
+
+    std::vector<std::pair<float, float>> ranges;
+    for (const picojson::value& entry : program->second.get<picojson::array>()) {
+        if (!entry.is<picojson::object>()) continue;
+        const picojson::object& object = entry.get<picojson::object>();
+        const auto type = object.find("type");
+        if (type == object.end() || !type->second.is<std::string>() ||
+            type->second.get<std::string>() != "control") continue;
+
+        float minimum = 0.f;
+        float maximum = 1.f;
+        const auto range = object.find("range");
+        if (range != object.end()) {
+            if (!range->second.is<picojson::array>()) throw std::runtime_error("control range must be an array");
+            const picojson::array& values = range->second.get<picojson::array>();
+            if (values.size() != 2 || !values[0].is<double>() || !values[1].is<double>()) {
+                throw std::runtime_error("control range must contain two numbers");
+            }
+            minimum = static_cast<float>(values[0].get<double>());
+            maximum = static_cast<float>(values[1].get<double>());
+            if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum >= maximum) {
+                throw std::runtime_error("control range is invalid");
+            }
+        }
+        ranges.emplace_back(minimum, maximum);
+    }
+    return ranges;
 }
 
 } // namespace
@@ -75,6 +116,7 @@ int main(int argc, char* argv[]) {
             std::cerr << presetName << ": no program JSON received for generated benchmark\n";
             return 1;
         }
+        const auto controlRange = controlRanges(programJson);
         std::mt19937 random(seedFor(programJson) ^ runSeed);
         std::uniform_real_distribution<float> controlValue(0.f, 1.f);
         std::uniform_int_distribution<int> note(0, 127);
@@ -87,6 +129,11 @@ int main(int argc, char* argv[]) {
         const int totalFrames = sampleRate * kRenderSeconds;
         const int noteInterval = sampleRate / kNotesPerSecond;
         int nextNoteFrame = 0;
+        const int numControls = static_cast<int>(std::count_if(
+            inputs.begin(), inputs.end(), [](const AudioVM::Buffer& input) { return input.size() == 1; }));
+        if (controlRange.size() != static_cast<size_t>(numControls)) {
+            throw std::runtime_error("control range count does not match generated inputs");
+        }
         while (inputSample < totalFrames) {
             const int frames = std::min(kBlockSize, totalFrames - inputSample);
             int controlIndex = 0;
@@ -98,7 +145,8 @@ int main(int argc, char* argv[]) {
                         inputStorage[port][sample] = kInputAmplitude * std::sin(phase);
                     }
                 } else {
-                    inputStorage[port][0] = controlValue(random);
+                    const auto [minimum, maximum] = controlRange[controlIndex];
+                    inputStorage[port][0] = minimum + (maximum - minimum) * controlValue(random);
                     patch.setControlValue(controlIndex++, inputStorage[port][0]);
                 }
             }
