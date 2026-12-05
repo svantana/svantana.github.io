@@ -75,11 +75,11 @@
     #poly-count { flex:none; padding:4px 10px; border-top:1px solid var(--border); background:var(--analysis); color:var(--muted); font:11px ui-monospace, monospace; }
     #poly-count[hidden] { display:none; }
     #analysis-canvas { flex:1; min-width:0; height:100%; }
-    #analysis-toggles { display:flex; flex:0 0 92px; flex-direction:column; justify-content:center; gap:7px; padding:9px; border-left:1px solid var(--border); color:var(--muted); font-size:11px; }
+    #analysis-toggles { display:flex; flex:0 0 auto; min-width:92px; flex-direction:column; justify-content:center; gap:7px; padding:9px; border-left:1px solid var(--border); color:var(--muted); font-size:11px; }
     #analysis-toggles label { display:flex; align-items:center; gap:5px; cursor:pointer; }
     #analysis-toggles label[hidden] { display:none; }
     #analysis-toggles input { margin:0; accent-color:var(--accent); }
-    #analysis-toggles select { width:100%; padding:4px 20px 4px 6px; font-size:11px; }
+    #analysis-toggles select { width:100%; padding:4px 6px; font-size:11px; }
     #analysis-toggles select[hidden] { display:none; }
     #audio-input-bar { flex:none; min-height:58px; padding:10px 14px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--panel); }
     #audio-input-bar[hidden] { display:none; }
@@ -204,7 +204,7 @@
           <label><input id="show-spectrum" type="checkbox" checked>Spectrum</label>
           <select id="spectrum-frequency-scale" aria-label="Spectrum frequency scale">
             <option value="linear">Linear</option>
-            <option value="log">Log</option>
+            <option value="log" selected>Log</option>
             <option id="spectrum-scale-piano" value="piano" disabled>Piano</option>
           </select>
         </div>
@@ -1219,13 +1219,60 @@
     };
     const drawSpectrum = (data, color, width, height) => {
       const floor = -96;
+      const yForBin = index => {
+        const amount = Math.max(0, Math.min(1, (data[index] - floor) / -floor));
+        return height - amount * height;
+      };
+      const points = [];
+      let runIndex = -1;
+      let runStart = 0;
+      const maxX = Math.floor(width);
+      for (let x = 0; x <= maxX; x++) {
+        const index = spectrumBinAt(x / width, data.length);
+        if (index !== runIndex) {
+          if (runIndex >= 0) {
+            points.push({ x: (runStart + x - 1) / 2, y: yForBin(runIndex), span: x - runStart });
+          }
+          runIndex = index;
+          runStart = x;
+        }
+      }
+      if (runIndex >= 0) {
+        points.push({ x: (runStart + maxX) / 2, y: yForBin(runIndex), span: maxX - runStart + 1 });
+      }
+      if (!points.length) return;
+      const slopes = new Float64Array(points.length);
+      for (let i = 1; i < points.length - 1; i++) {
+        const dPrev = (points[i].y - points[i - 1].y) / (points[i].x - points[i - 1].x);
+        const dNext = (points[i + 1].y - points[i].y) / (points[i + 1].x - points[i].x);
+        if (dPrev * dNext > 0) {
+          const m = 2 * dPrev * dNext / (dPrev + dNext);
+          const limit = 3 * Math.min(Math.abs(dPrev), Math.abs(dNext));
+          slopes[i] = Math.sign(m) * Math.min(Math.abs(m), limit);
+        }
+      }
       analysisContext.beginPath();
       analysisContext.moveTo(0, height);
-      for (let x = 0; x <= width; x++) {
-        const index = spectrumBinAt(x / width, data.length);
-        const amount = Math.max(0, Math.min(1, (data[index] - floor) / -floor));
-        analysisContext.lineTo(x, height - amount * height);
+      analysisContext.lineTo(0, points[0].y);
+      analysisContext.lineTo(points[0].x, points[0].y);
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i];
+        const b = points[i + 1];
+        if (a.span > 1 || b.span > 1) {
+          const dx = b.x - a.x;
+          analysisContext.bezierCurveTo(
+            a.x + dx / 3,
+            a.y + slopes[i] * dx / 3,
+            b.x - dx / 3,
+            b.y - slopes[i + 1] * dx / 3,
+            b.x,
+            b.y
+          );
+        } else {
+          analysisContext.lineTo(b.x, b.y);
+        }
       }
+      analysisContext.lineTo(width, points[points.length - 1].y);
       analysisContext.lineTo(width, height);
       analysisContext.closePath();
       analysisContext.fillStyle = color;
