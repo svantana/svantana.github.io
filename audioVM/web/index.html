@@ -105,6 +105,8 @@
     .control-group { grid-column:1 / -1; justify-self:start; width:calc(var(--group-cols, 1) * 140px + (var(--group-cols, 1) - 1) * 8px + 18px); max-width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--border); border-radius:6px; padding:8px; }
     .control-group h3 { margin:0; padding:0 0 6px; color:var(--muted); font-size:11px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .control-group-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(90px, 1fr)); gap:8px; }
+    .control-group .control-group { grid-column:span var(--group-cols, 1); width:auto; }
+    .control-group .control-group > .control-group-grid { grid-template-columns:repeat(var(--group-cols, 1), minmax(0, 1fr)); }
     .control { min-width:0; padding:0; box-sizing:border-box; }
     .control .numbox { width:100%; box-sizing:border-box; }
     input[type=range] { width:100%; accent-color:var(--accent); }
@@ -805,43 +807,74 @@
         controls.innerHTML = '<p class="empty">This patch has no Control operators.</p>';
         return;
       }
-      const groups = new Map();
-      controlNodes.forEach((node, index) => {
-        const separator = node.id.lastIndexOf('.');
-        const prefix = separator > 0 && separator < node.id.length - 1 ? node.id.slice(0, separator) : '';
-        let target = controls;
-        if (prefix) {
-          if (!groups.has(prefix)) {
-            const group = document.createElement('section');
-            group.className = 'control-group';
-            const heading = document.createElement('h3');
-            heading.textContent = prefix;
-            const grid = document.createElement('div');
-            grid.className = 'control-group-grid';
-            group.append(heading, grid);
-            controls.append(group);
-            groups.set(prefix, grid);
+      const groupRoots = new Map();
+      const rootItems = [];
+      const addGroup = (parts, control) => {
+        let groups = groupRoots;
+        let items = rootItems;
+        let group;
+        for (const name of parts) {
+          group = groups.get(name);
+          if (!group) {
+            group = { name, groups: new Map(), items: [], controlCount: 0 };
+            groups.set(name, group);
+            items.push({ type: 'group', group });
           }
-          target = groups.get(prefix);
+          groups = group.groups;
+          items = group.items;
         }
+        group.controlCount++;
+        items.push({ type: 'control', control });
+      };
+      controlNodes.forEach((node, index) => {
+        const parts = node.id.split('.');
+        const groupParts = parts.length > 1 ? parts.slice(0, -1) : [];
         const [min, max, step] = sliderOptions(node);
         const defaultValue = Math.max(min, Math.min(max, Number(node.input) || 0));
         const previous = previousById.get(node.id)?.shift();
         const rawValue = previous && previous.value !== previous.defaultValue ? previous.value : defaultValue;
         const value = Math.max(min, Math.min(max, rawValue));
         controlRecords.push({ id: node.id, index, defaultValue });
+        const control = { node, index, min, max, step, value, label: groupParts.length ? parts.at(-1) : node.id };
+        if (groupParts.length) addGroup(groupParts, control);
+        else rootItems.push({ type: 'control', control });
+      });
+      const renderControl = control => {
         const wrapper = document.createElement('div');
         wrapper.className = 'control';
-        const label = prefix ? node.id.slice(separator + 1) : node.id;
         const set = next => {
-          controlValues.set(index, next);
-          if (audioNode && processor) audioNode.port.postMessage({ type: 'control', index, value: next });
+          controlValues.set(control.index, next);
+          if (audioNode && processor) audioNode.port.postMessage({ type: 'control', index: control.index, value: next });
         };
-        const numbox = createNumbox({ value, min, max, step, label, onInput: set });
-        numbox.element.id = `control-${index}`;
-        wrapper.append(numbox.element); target.append(wrapper); set(value);
-      });
-      groups.forEach(grid => grid.parentElement.style.setProperty('--group-cols', grid.children.length));
+        const numbox = createNumbox({ ...control, onInput: set });
+        numbox.element.id = `control-${control.index}`;
+        wrapper.append(numbox.element);
+        set(control.value);
+        return wrapper;
+      };
+      const renderGroup = group => {
+        const element = document.createElement('section');
+        element.className = 'control-group';
+        const heading = document.createElement('h3');
+        heading.textContent = group.name;
+        const grid = document.createElement('div');
+        grid.className = 'control-group-grid';
+        let controlCount = group.controlCount;
+        for (const item of group.items) {
+          if (item.type === 'control') grid.append(renderControl(item.control));
+          else {
+            const child = renderGroup(item.group);
+            grid.append(child.element);
+            controlCount += child.controlCount;
+          }
+        }
+        element.style.setProperty('--group-cols', controlCount);
+        element.append(heading, grid);
+        return { element, controlCount };
+      };
+      for (const item of rootItems) {
+        controls.append(item.type === 'control' ? renderControl(item.control) : renderGroup(item.group).element);
+      }
     };
     const containsMidiReference = value => {
       if (typeof value === 'string') return value.startsWith('midi.');
