@@ -3,12 +3,12 @@ import audioVM
 vm = audioVM.VM()
 midi = vm.midi()
 
-pPulse = vm.control("pulse", 0, range=[-1,1])
-pColor = vm.control("color", 0.5)
-pCutoff = vm.control("cutoff", 0.5)
-pRez = vm.control("resonance", 0.5)
-pEnv = vm.control("filter envelope", 0.5, range=[-1,1])
-pEnvT = vm.control("decay", 0.5, range=[0.01, 4])
+pPulse = vm.control("osc.pulse", 0, range=[-1,1])
+pColor = vm.control("osc.color", 0.5)
+pCutoff = vm.control("filter.cutoff", 0.5)
+pRez = vm.control("filter.resonance", 0.5)
+pEnv = vm.control("filter.envelope", 0.5, range=[-1,1])
+pEnvT = vm.control("filter.decay", 0.5, range=[0.01, 4])
 pGlide = vm.control("glide", 0.1)
 pDrive = vm.control("drive", 0.1, range=[0.1, 10])
 
