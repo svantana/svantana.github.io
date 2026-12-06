@@ -22,8 +22,8 @@ previous_gate.write(midi.gate)
 # Phase is measured in steps: rate sets the number of steps per beat, while
 # count wraps the note index after that many steps. While stopped, retain and
 # advance that position by the duration of each processed audio block.
-hostStep = (transport.beatPos * pRate) % pCount
-freeStep = (phase + transport.bpm / 60 * pRate * vm.timestep) % pCount
+hostStep = transport.beatPos * pRate
+freeStep = phase + transport.bpm / 60 * pRate * vm.timestep
 stoppedStep = freeStep * (restart == 0)
 step = hostStep * transport.play + stoppedStep * (transport.play == 0)
 phase.write(step)
@@ -33,7 +33,8 @@ newStep = stepInt != previous_step
 # Forget the last step while idle so the next held note starts immediately.
 previous_step.write(stepInt * midi.gate + -1 * (midi.gate == 0))
 
+arpStep = stepInt % pCount
 with vm.when(midi.gate * newStep):
-  note = midi.note + (stepInt * pInterval + pOffset).floor()
+  note = midi.note + (arpStep * pInterval + pOffset).floor()
   vm.midi_event(output, {"type": "note", "note": note,
                          "velocity": midi.velocity, "length": pLength / pRate})

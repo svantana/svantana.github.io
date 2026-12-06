@@ -175,7 +175,7 @@
         <button id="transport-toggle" type="button" aria-label="Play transport">▶</button>
         <div id="transport-bpm" class="numbox" role="slider" tabindex="0" aria-label="BPM"></div>
         <div id="transport-position" aria-label="Beat position">
-          <span class="numbox-name">Beat</span>
+          <span class="numbox-name">Position</span>
           <span id="transport-position-value" class="numbox-value">1.1.1</span>
         </div>
         <div id="transport-loop" class="numbox" role="slider" tabindex="0" aria-label="Loop"></div>
@@ -987,7 +987,7 @@
           const cpu = Math.max(0, message.cpu);
           cpuLoad.textContent = `${cpu.toFixed(cpu < 10 ? 1 : 0)}%`;
           audioFormat.textContent = `${(message.sampleRate / 1000).toFixed(1)} kHz · ${(1000 * message.blockSize / message.sampleRate).toFixed(1)} ms`;
-          if (Number.isFinite(message.beatPos)) {
+          if (transport.play && Number.isFinite(message.beatPos)) {
             transport.beatPos = message.beatPos;
             if (!transportBar.hidden) renderTransport();
           }
@@ -1051,7 +1051,7 @@
     };
     const toggleTransport = () => {
       const play = !transport.play;
-      postTransport({ play });
+      postTransport(play ? { play } : { play, beatPos: 0 });
       if (play) start().catch(cause => showError(`Could not start audio: ${cause.message}`));
     };
     transportToggle.addEventListener('click', toggleTransport);
