@@ -76,7 +76,7 @@
     #controls-scroll::-webkit-scrollbar-track { background:var(--surface); border-left:1px solid var(--border); }
     #controls-scroll::-webkit-scrollbar-thumb { background:var(--border); }
     #controls-scroll::-webkit-scrollbar-thumb:hover { background:var(--muted); }
-    #controls { display:grid; grid-template-columns:repeat(auto-fill, 100px); align-content:start; gap:20px; padding:20px; box-sizing:border-box; }
+    #controls { display:grid; grid-template-columns:repeat(auto-fill, 101px); align-content:start; gap:19px; padding:20px; box-sizing:border-box; }
     #analysis-panel { position:relative; flex:none; height:var(--analysis-height, 160px); display:flex; border-top:1px solid var(--border); background:var(--analysis); }
     #poly-count { flex:none; min-height:20px; line-height:20px; padding:0 20px; border-top:1px solid var(--border); background:var(--analysis); color:var(--muted); font:11px/20px ui-monospace, monospace; }
     #poly-count[hidden] { display:none; }
@@ -96,12 +96,13 @@
     #transport-bar { flex:none; min-height:80px; padding:20px; display:flex; flex-wrap:wrap; align-items:center; gap:20px; border-bottom:1px solid var(--border); background:var(--panel); box-sizing:border-box; }
     #transport-bar[hidden] { display:none; }
     #transport-bar label { color:var(--muted); font-size:12px; }
-    #transport-toggle, #transport-bpm, #transport-loop, #transport-position, #transport-metronome { height:40px; box-sizing:border-box; flex:none; }
-    #transport-toggle { width:40px; padding:0; }
-    #transport-bpm, #transport-loop, #transport-metronome { width:100px; }
-    #transport-position { width:100px; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; padding:0 7px; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); }
+    #transport-toggle, #transport-bpm, #transport-loop, #transport-position, #transport-metronome { box-sizing:border-box; flex:none; }
+    #transport-toggle { width:40px; height:40px; padding:0; }
+    #transport-bpm, #transport-loop, #transport-metronome, #transport-position { height:41px; }
+    #transport-bpm, #transport-loop, #transport-metronome { width:101px; }
+    #transport-position { width:101px; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; padding:0 7px; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); }
     #transport-toggle.running { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
-    .numbox { --value-fill:0%; position:relative; isolation:isolate; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; width:100px; min-width:100px; max-width:100px; height:40px; min-height:40px; padding:0 7px; overflow:hidden; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); cursor:ns-resize; touch-action:none; box-sizing:border-box; }
+    .numbox { --value-fill:0%; position:relative; isolation:isolate; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; width:101px; min-width:101px; max-width:101px; height:41px; min-height:41px; padding:0 7px; overflow:hidden; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); cursor:ns-resize; touch-action:none; box-sizing:border-box; }
     .numbox::before { position:absolute; z-index:-1; inset:0 auto 0 0; width:var(--value-fill); background:#ff9999; opacity:.28; content:""; }
     :root[data-theme="light"] .numbox::before { opacity:.4; }
     .numbox-name, .numbox-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -111,11 +112,11 @@
     .numbox:focus-visible, .numbox:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
     .empty { color:var(--muted); margin:8px 0; }
     #controls .empty { grid-column:1 / -1; }
-    .control-group { grid-column:1 / -1; justify-self:start; width:calc(min(var(--group-cols, 1), var(--max-group-cols, 99)) * 120px + 20px); max-width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--border); border-radius:0; background:var(--surface); padding:0 19px 19px; }
+    .control-group { grid-column:1 / -1; justify-self:start; width:calc(min(var(--group-cols, 1), var(--max-group-cols, 99)) * 120px + 21px); max-width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--border); border-radius:0; background:var(--surface); padding:0 19px 19px; }
     .control-group h3 { height:39px; line-height:39px; margin:0; padding:0; color:var(--muted); font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
-    .control-group-grid { display:grid; grid-template-columns:repeat(auto-fit, 100px); gap:20px; }
-    .control { width:100px; height:40px; min-width:0; padding:0; box-sizing:border-box; }
-    .control .numbox { width:100px; height:40px; box-sizing:border-box; }
+    .control-group-grid { display:grid; grid-template-columns:repeat(auto-fit, 101px); gap:19px; }
+    .control { width:101px; height:41px; min-width:0; padding:0; box-sizing:border-box; }
+    .control .numbox { width:101px; height:41px; box-sizing:border-box; }
     input[type=range] { width:100%; accent-color:var(--accent); }
     #error, #warning { display:none; margin:0; padding:20px; font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; }
     #error { background:var(--danger-bg); color:var(--danger); border-top:1px solid var(--danger-border); }
@@ -885,7 +886,7 @@
       updateMaxGroupCols();
     };
     const updateMaxGroupCols = () => {
-      controls.style.setProperty('--max-group-cols', Math.max(1, Math.floor((controlsScroll.clientWidth - 60) / 120)));
+      controls.style.setProperty('--max-group-cols', Math.max(1, Math.floor((controlsScroll.clientWidth - 61) / 120)));
       const available = controlsScroll.offsetHeight + analysisPanel.offsetHeight;
       const snappedControls = Math.max(0, Math.floor((available - 160) / 20) * 20);
       const nextHeight = available - snappedControls;
