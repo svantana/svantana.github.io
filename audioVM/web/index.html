@@ -1243,9 +1243,14 @@
       let crossing = -1, distance = Infinity;
       const middle = data.length / 2;
       for (let index = 0; index < data.length - 1; index++) {
-        if (data[index] <= 0 && data[index + 1] > 0 && Math.abs(index - middle) < distance) {
-          crossing = index;
-          distance = Math.abs(index - middle);
+        if (data[index] <= 0 && data[index + 1] > 0) {
+          // Interpolate the crossing so it does not snap between samples.
+          const position = index - data[index] / (data[index + 1] - data[index]);
+          const offset = Math.abs(position - middle);
+          if (offset < distance) {
+            crossing = position;
+            distance = offset;
+          }
         }
       }
       return crossing;
@@ -1328,13 +1333,25 @@
       analysisContext.fillStyle = color;
       analysisContext.fill();
     };
-    const drawWaveform = (data, color, anchor, width, height) => {
-      const crossing = findRisingZeroCrossing(anchor) >= 0 ? findRisingZeroCrossing(anchor) : Math.floor(data.length / 2);
-      const start = crossing - Math.floor(data.length / 2);
+    const drawWaveform = (data, color, width, height) => {
+      const length = data.length;
+      // Show a contiguous slice of the analyser buffer. Centring a full-length
+      // window on the trigger wraps around the buffer ends, moving a visible
+      // seam back and forth across the edges of the trace every frame.
+      const span = Math.max(1, Math.min(length, Math.floor(length / 2)));
+      // Trigger each trace on its own signal. Sharing one trace's trigger makes
+      // the other trace jump whenever the two signals are not phase-locked.
+      const trigger = findRisingZeroCrossing(data);
+      const centre = trigger >= 0 ? Math.max(0, Math.min(length - 1, trigger)) : (length - 1) / 2;
+      const start = Math.max(0, Math.min(length - span, centre - (span - 1) / 2));
       analysisContext.beginPath();
       for (let x = 0; x <= width; x++) {
-        const index = (start + Math.floor(x / width * data.length) + data.length) % data.length;
-        const y = height / 2 - Math.max(-1, Math.min(1, data[index])) * height * 0.45;
+        const position = start + x / width * (span - 1);
+        const lower = Math.floor(position);
+        const upper = Math.min(length - 1, lower + 1);
+        const mix = position - lower;
+        const value = data[lower] * (1 - mix) + data[upper] * mix;
+        const y = height / 2 - Math.max(-1, Math.min(1, value)) * height * 0.45;
         x ? analysisContext.lineTo(x, y) : analysisContext.moveTo(x, y);
       }
       analysisContext.strokeStyle = color;
@@ -1359,9 +1376,8 @@
         if (showOutput.checked && analysisData.outputSpectrum.length) drawSpectrum(analysisData.outputSpectrum, 'rgba(255, 102, 108, .34)', width, height);
       }
       if (showOscilloscope.checked) {
-        const anchor = showOutput.checked && analysisData.outputTime.length ? analysisData.outputTime : analysisData.inputTime;
-        if (showInput.checked && analysisData.inputTime.length) drawWaveform(analysisData.inputTime, '#4e9fff', anchor, width, height);
-        if (showOutput.checked && analysisData.outputTime.length) drawWaveform(analysisData.outputTime, '#ff666c', anchor, width, height);
+        if (showInput.checked && analysisData.inputTime.length) drawWaveform(analysisData.inputTime, '#4e9fff', width, height);
+        if (showOutput.checked && analysisData.outputTime.length) drawWaveform(analysisData.outputTime, '#ff666c', width, height);
       }
     };
     new ResizeObserver(resizeAnalysisCanvas).observe(analysisCanvas);
