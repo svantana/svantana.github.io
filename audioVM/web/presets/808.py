@@ -2,7 +2,7 @@ import audioVM
 
 vm = audioVM.VM()
 midi = vm.midi()
-kit = midi.kit(["kick", "rimshot", "snare", "clap", "chh", "ohh", "cowbell"])
+kit = midi.kit(["kick", "rimshot", "snare", "clap", "chh", "ohh", "cymbal", "cowbell"])
 
 unitPitch = vm.control("pitch", 0.5)
 unitLength = vm.control("length", 0.3)
@@ -47,7 +47,6 @@ with vm.when(envA > 1e-3):
   noiBP = vm.op("filterBP", {"frequency": 1e3 + 1e3 * unitPitch, "Q": 2, "reset": onset})(noise)
   mix += noiBP * envA
 
-# hi-hats: 6 == closed, 8 == open, with shared mute state
 oscCB = vm.op("oscAnalog", {"frequency": 565, "pulse amount": 1.0, "pulse width": 0.45, "color":0.8, "unison count": 2, "unison spread": 670})
 oscHH = vm.op("oscAnalog", {"frequency": 205, "pulse amount": 1.0, "pulse width": 0.45, "color":0.8, "unison count": 4, "unison spread": 520})
 sumHH = oscCB * 0.5 + oscHH + noise
@@ -64,6 +63,11 @@ with vm.when(envA > 1e-3):
   # Both hats use exactly the same noise source and filter; only decay differs.
   hhBP = vm.op("filterHP", {"frequency": 8e3, "Q": 3, "reset": onset})(sumHH)
   mix += hhBP * (envA * 0.2)
+
+envA = vm.op("envExp", {"gate": kit.cymbal.onset, "decay": (5.0 * unitLength)})
+with vm.when(envA > 1e-3):
+  BP = vm.op("filterHP", {"frequency": 5e3, "Q": 2, "reset": onset})(oscHH)
+  mix += BP * (envA * 0.2)
 
 # cowbell
 onset = kit.cowbell.onset

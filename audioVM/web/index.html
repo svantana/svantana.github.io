@@ -207,7 +207,7 @@
         <canvas id="analysis-canvas" aria-label="Audio oscilloscope and spectrum display"></canvas>
         <div id="analysis-toggles" aria-label="Analysis display options">
           <label id="show-input-toggle" hidden><input id="show-input" type="checkbox" checked>Input</label>
-          <label><input id="show-output" type="checkbox" checked>Output</label>
+          <label id="show-output-toggle"><input id="show-output" type="checkbox" checked>Output</label>
           <label><input id="show-oscilloscope" type="checkbox" checked>Osc</label>
           <label><input id="show-spectrum" type="checkbox" checked>Spectrum</label>
           <select id="spectrum-frequency-scale" aria-label="Spectrum frequency scale">
@@ -270,6 +270,7 @@
     const showInput = document.querySelector('#show-input');
     const showInputToggle = document.querySelector('#show-input-toggle');
     const showOutput = document.querySelector('#show-output');
+    const showOutputToggle = document.querySelector('#show-output-toggle');
     const showOscilloscope = document.querySelector('#show-oscilloscope');
     const showSpectrum = document.querySelector('#show-spectrum');
     const spectrumFrequencyScale = document.querySelector('#spectrum-frequency-scale');
@@ -945,6 +946,9 @@
       audioInputBar.hidden = !usesAudioInput;
       audioInputToggle.disabled = !usesAudioInput;
       showInputToggle.hidden = !usesAudioInput;
+      // Without input the output is the only trace, so it cannot be disabled.
+      showOutputToggle.hidden = !usesAudioInput;
+      if (!usesAudioInput) showOutput.checked = true;
       if (!usesAudioInput) stopInputSource();
     };
     const postToWorklet = (message, transfer = []) => new Promise((resolve, reject) => {
@@ -1359,6 +1363,7 @@
       analysisContext.lineWidth = 1.5;
       analysisContext.stroke();
     };
+    const hasSignal = data => data.some(value => Math.abs(value) > 1e-6);
     const drawAnalysis = () => {
       requestAnimationFrame(drawAnalysis);
       const { width, height } = analysisCanvas.getBoundingClientRect();
@@ -1377,7 +1382,7 @@
         if (showOutput.checked && analysisData.outputSpectrum.length) drawSpectrum(analysisData.outputSpectrum, 'rgba(255, 102, 108, .34)', width, height);
       }
       if (showOscilloscope.checked) {
-        if (showInput.checked && analysisData.inputTime.length) drawWaveform(analysisData.inputTime, '#4e9fff', width, height);
+        if (showInput.checked && analysisData.inputTime.length && hasSignal(analysisData.inputTime)) drawWaveform(analysisData.inputTime, '#4e9fff', width, height);
         if (showOutput.checked && analysisData.outputTime.length) drawWaveform(analysisData.outputTime, '#ff666c', width, height);
       }
     };
