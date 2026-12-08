@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Playable Tonnetz</title>
+<meta name="claude:search" content="An interactive Tonnetz, the triangular lattice of pitch classes used in music theory. Press near a note for that single tone, press inside a triangle for its triad, and drag: sound and highlights change smoothly with pointer position, crossfading across triangle edges. Piano-key colored nodes; also called a harmonic table or chord lattice.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600&display=swap" rel="stylesheet">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#e8eef0; --line:#a9bcc4; color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --bg:#0f2230; --line:#2d4a5b; color-scheme:dark; }
+}
+:root[data-theme="dark"]{ --bg:#0f2230; --line:#2d4a5b; color-scheme:dark; }
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--bg);overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer;display:block}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Tonnetz: press and drag to play notes and chords"></canvas>
+<script>
+const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const BLACK=new Set([1,3,6,8,10]), C_RED='#d6322c';
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+let W=90,H=0,cx=0,cy=0,dpr=1,vw=0,vh=0,cur=null,down=false,dark=true,raf=0;
+
+const pc=(q,r)=>(((7*q+4*r)%12)+12)%12;
+const midi=(q,r)=>60+7*q+4*r;              // each node has one exact pitch; centre C = middle C
+const px=(q,r)=>cx+q*W+r*W/2, py=(q,r)=>cy-r*H;
+const S=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};   // smoothstep
+
+function resize(){
+  dpr=devicePixelRatio||1; vw=innerWidth; vh=innerHeight;
+  cv.width=vw*dpr; cv.height=vh*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  W=Math.max(64,Math.min(112,vw/8.5)); H=W*Math.sqrt(3)/2; cx=vw/2; cy=vh/2+10; draw();
+}
+function theme(){
+  const t=document.documentElement.dataset.theme;
+  dark=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{theme();draw();});
+
+/* ---------- the field: pointer position -> level of every nearby node ----------
+   1. Inside a triangle all three corners sound (a triad).
+   2. Near an edge, the triangle across it fades in (0 at the edge-zone border, 50% on the edge).
+   3. Near a node, everything but that node fades out, leaving a single note.
+   Every piece is a smoothstep of distance, so nothing jumps as the pointer moves. */
+function triDesc(q,r,up){
+  return {q,r,up,nodes:up?[[q,r],[q+1,r],[q,r+1]]:[[q+1,r],[q,r+1],[q+1,r+1]]};
+}
+function field(x,y){
+  const X=x-cx,Y=y-cy,r=-Y/H,q=(X-r*W/2)/W;
+  const fq=Math.floor(q),fr=Math.floor(r),a=q-fq,b=r-fr,up=a+b<1;
+  const main=triDesc(fq,fr,up);
+  // distance to an edge = barycentric coordinate of the opposite corner * H
+  const edges=up?[[a,fq-1,fr,false],[b,fq,fr-1,false],[1-a-b,fq,fr,false]]
+                :[[1-b,fq,fr+1,true],[1-a,fq+1,fr,true],[a+b-1,fq,fr,true]];
+  const Bz=W*0.14, tris=[{t:main,w:1}];
+  for(const [lam,nq,nr,nup] of edges){
+    const d=lam*H;
+    if(d<Bz){const v=0.5*S(1-d/Bz); if(v>0){tris.push({t:triDesc(nq,nr,nup),w:v}); tris[0].w-=v;}}
+  }
+  const m=new Map();
+  for(const {t,w} of tris) for(const [nq,nr] of t.nodes){
+    const k=nq+','+nr, e=m.get(k)||{q:nq,r:nr,L:0}; e.L+=w; m.set(k,e);
+  }
+  let best='',bd=1e9;
+  for(const [nq,nr] of main.nodes){
+    const d=Math.hypot(x-px(nq,nr),y-py(nq,nr)); if(d<bd){bd=d;best=nq+','+nr;}
+  }
+  const f=1-S((bd-W*0.17)/(W*0.17));          // 1 right at a node, 0 beyond ~0.34 W
+  const nodes=[...m.values()];
+  for(const n of nodes) n.L=Math.min(1,n.L)*(1-f)+(n.q+','+n.r===best?f:0);
+  return {nodes,tris:tris.map(o=>({t:o.t,w:o.w*(1-f)}))};
+}
+
+/* ---------- audio ---------- */
+let ac=null,master=null; const voices=new Map();
+function ensureAudio(){
+  if(!ac){
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    master=ac.createGain(); master.gain.value=0.8;
+    const comp=ac.createDynamicsCompressor(),dry=ac.createGain(),wet=ac.createGain(),dl=ac.createDelay(1),fb=ac.createGain();
+    dl.delayTime.value=0.23; fb.gain.value=0.32; wet.gain.value=0.22;
+    master.connect(dry); master.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet);
+    dry.connect(comp); wet.connect(comp); comp.connect(ac.destination);
+  }
+  if(ac.state==='suspended') ac.resume();
+}
+function startVoice(m,level){
+  const t=ac.currentTime,f=440*Math.pow(2,(m-69)/12),vel=0.25;
+  const g=ac.createGain(),lv=ac.createGain(),lp=ac.createBiquadFilter();
+  lp.type='lowpass'; lp.frequency.value=Math.min(5000,f*6); lp.Q.value=0.6; lv.gain.value=level;
+  const o1=ac.createOscillator(),o2=ac.createOscillator(),g2=ac.createGain();
+  o1.type='triangle'; o1.frequency.value=f; o2.type='sine'; o2.frequency.value=f*2; g2.gain.value=0.3;
+  o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(lv); lv.connect(master);
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vel,t+0.02); g.gain.setTargetAtTime(vel*0.72,t+0.03,0.5);
+  o1.start(t); o2.start(t); voices.set(m,{g,lv,o1,o2});
+}
+function stopVoice(m){
+  const v=voices.get(m); if(!v) return; voices.delete(m);
+  const t=ac.currentTime;
+  v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value,t); v.g.gain.setTargetAtTime(0,t,0.09);
+  v.o1.stop(t+0.7); v.o2.stop(t+0.7);
+}
+function setNotes(h){
+  if(!ac) return;
+  const want=new Map();
+  if(h) for(const n of h.nodes) if(n.L>0.004) want.set(midi(n.q,n.r),Math.sqrt(n.L));   // equal-power levels
+  for(const m of [...voices.keys()]) if(!want.has(m)) stopVoice(m);
+  for(const [m,v] of want){
+    if(voices.has(m)) voices.get(m).lv.gain.setTargetAtTime(v,ac.currentTime,0.02); else startVoice(m,v);
+  }
+}
+
+/* ---------- interaction ---------- */
+function apply(h){cur=h; setNotes(h); schedule();}
+const pos=e=>{const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top];};
+cv.addEventListener('pointerdown',e=>{e.preventDefault();ensureAudio();down=true;cv.setPointerCapture(e.pointerId);apply(field(...pos(e)));});
+cv.addEventListener('pointermove',e=>{if(down) apply(field(...pos(e)));});
+function release(){if(!down) return; down=false; apply(null);}
+cv.addEventListener('pointerup',release);
+cv.addEventListener('pointercancel',release);
+cv.addEventListener('lostpointercapture',release);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---------- drawing ---------- */
+const act=(a=1)=>dark?`rgb(242 177 52 / ${a})`:`rgb(224 140 20 / ${a})`;
+const KEYRGB=p=>BLACK.has(p)?[24,27,34]:[245,242,233];
+function triColor(a,b,c){   // average of the corner key colors, darkened
+  const k=[a,b,c].map(KEYRGB),f=0.6;
+  return `rgb(${[0,1,2].map(i=>Math.round((k[0][i]+k[1][i]+k[2][i])/3*f)).join(' ')})`;
+}
+function schedule(){if(!raf) raf=requestAnimationFrame(()=>{raf=0;draw();});}
+function tri(a,b,c){ctx.beginPath();ctx.moveTo(px(...a),py(...a));ctx.lineTo(px(...b),py(...b));ctx.lineTo(px(...c),py(...c));ctx.closePath();}
+
+function draw(){
+  theme();
+  const line=getComputedStyle(document.documentElement).getPropertyValue('--line').trim();
+  ctx.clearRect(0,0,vw,vh);
+  const rMax=Math.ceil(vh/2/H)+1, R=W*0.2;
+  const lev=new Map(); if(cur) for(const n of cur.nodes) lev.set(midi(n.q,n.r),n.L);
+  const qr=r=>[Math.floor((-vw/2-r*W/2)/W)-1,Math.ceil((vw/2-r*W/2)/W)+1];
+
+  ctx.lineWidth=1.5; ctx.strokeStyle=line;
+  for(let r=-rMax;r<=rMax;r++){
+    const [q0,q1]=qr(r);
+    for(let q=q0;q<=q1;q++){
+      tri([q,r],[q+1,r],[q,r+1]); ctx.fillStyle=triColor(pc(q,r),pc(q+1,r),pc(q,r+1)); ctx.fill(); ctx.stroke();
+      tri([q+1,r],[q,r+1],[q+1,r+1]); ctx.fillStyle=triColor(pc(q+1,r),pc(q,r+1),pc(q+1,r+1)); ctx.fill(); ctx.stroke();
+    }
+  }
+  if(cur) for(const {t,w} of cur.tris){
+    if(w<0.003) continue;
+    tri(...t.nodes); ctx.fillStyle=act(0.4*w); ctx.fill();
+    ctx.strokeStyle=act(w); ctx.lineWidth=3; ctx.stroke();
+  }
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font=`600 ${Math.round(W*0.19)}px 'Bricolage Grotesque',system-ui,sans-serif`;
+  for(let r=-rMax;r<=rMax;r++){
+    const [q0,q1]=qr(r);
+    for(let q=q0;q<=q1;q++){
+      const p=pc(q,r),x=px(q,r),y=py(q,r);
+      if(x<-W||x>vw+W||y<-W||y>vh+W) continue;
+      const wm=lev.get(midi(q,r))||0, isC=p===0, blk=BLACK.has(p);
+      if(wm>0.003){ctx.beginPath();ctx.arc(x,y,R*1.7,0,7);ctx.fillStyle=act(0.4*wm);ctx.fill();}
+      ctx.beginPath();ctx.arc(x,y,R*(1+0.12*wm),0,7);
+      ctx.fillStyle=blk?'#181b22':'#f5f2e9'; ctx.fill();
+      ctx.lineWidth=(isC?3:2)+1.5*wm;
+      ctx.strokeStyle=isC?C_RED:(blk?(dark?'#5d7a8a':'#181b22'):(dark?'#f5f2e9':'#8fa3ab')); ctx.stroke();
+      if(wm>0.003){ctx.strokeStyle=act(wm);ctx.stroke();}
+      ctx.fillStyle=blk?'#f5f2e9':'#181b22';
+      ctx.fillText(NAMES[p],x,y+1);
+    }
+  }
+}
+addEventListener('resize',resize);
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(draw);
+resize();
+</script>
+</body>
+</html>
