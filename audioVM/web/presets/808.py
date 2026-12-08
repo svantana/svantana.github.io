@@ -66,8 +66,8 @@ with vm.when(envA > 1e-3):
 
 envA = vm.op("envExp", {"gate": kit.cymbal.onset, "decay": (5.0 * unitLength)})
 with vm.when(envA > 1e-3):
-  BP = vm.op("filterHP", {"frequency": 5e3, "Q": 2, "reset": onset})(oscHH)
-  mix += BP * (envA * 0.2)
+  BP = vm.op("filterHP", {"frequency": 6e3, "Q": 1, "reset": onset})(oscHH)
+  mix += BP * (envA * 0.5)
 
 # cowbell
 onset = kit.cowbell.onset
