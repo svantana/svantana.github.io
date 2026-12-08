@@ -35,6 +35,25 @@ void mp3dec_f32_to_s16(const float *in, int16_t *out, int num_samples);
 #endif /* MINIMP3_FLOAT_OUTPUT */
 int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info);
 
+#define MINIMP3_MAX_BANDS    32
+#define MINIMP3_MAX_GRANULES 3
+
+/* One frame's rough spectrogram: RMS of the dequantized spectrum in each of
+ * the 32 MDCT/subband slots, before IMDCT and the synthesis filter. Short
+ * blocks are reordered onto that same 32-band grid. MPEG1 layer 3 writes two
+ * granules; MPEG2/2.5 layer 3 writes one; layers 1 and 2 write one row per
+ * synthesis group (hop_samples each). Only channel 0 is analyzed: joint
+ * stereo is not reconstructed, so channels is always 1.
+ * gain[granule * bands + band]
+ */
+typedef struct
+{
+    int bands, channels, granules, hop_samples;
+    float gain[MINIMP3_MAX_GRANULES * MINIMP3_MAX_BANDS];
+} mp3dec_analyze_t;
+
+int mp3dec_analyze_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3dec_analyze_t *out, mp3dec_frame_info_t *info);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */
@@ -43,6 +62,7 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
 #if defined(MINIMP3_IMPLEMENTATION) && !defined(_MINIMP3_IMPLEMENTATION_GUARD)
 #define _MINIMP3_IMPLEMENTATION_GUARD
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -763,7 +783,7 @@ static float L3_pow_43(int x)
     return g_pow43[16 + ((x + sign) >> 6)]*(1.f + frac*((4.f/3) + frac*(2.f/9)))*mult;
 }
 
-static void L3_huffman(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const float *scf, int layer3gr_limit)
+static __inline__ __attribute__((always_inline)) void L3_huffman_impl(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const float *scf, int layer3gr_limit, const int store)
 {
     static const int16_t tabs[] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         785,785,785,785,784,784,784,784,513,513,513,513,513,513,513,513,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,
@@ -832,10 +852,10 @@ static void L3_huffman(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const 
                             lsb += PEEK_BITS(linbits);
                             FLUSH_BITS(linbits);
                             CHECK_BITS;
-                            *dst = one*L3_pow_43(lsb)*((int32_t)bs_cache < 0 ? -1: 1);
+                            if (store) *dst = one*L3_pow_43(lsb)*((int32_t)bs_cache < 0 ? -1: 1);
                         } else
                         {
-                            *dst = g_pow43[16 + lsb - 16*(bs_cache >> 31)]*one;
+                            if (store) *dst = g_pow43[16 + lsb - 16*(bs_cache >> 31)]*one;
                         }
                         FLUSH_BITS(lsb ? 1 : 0);
                     }
@@ -864,7 +884,7 @@ static void L3_huffman(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const 
                     for (j = 0; j < 2; j++, dst++, leaf >>= 4)
                     {
                         int lsb = leaf & 0x0F;
-                        *dst = g_pow43[16 + lsb - 16*(bs_cache >> 31)]*one;
+                        if (store) *dst = g_pow43[16 + lsb - 16*(bs_cache >> 31)]*one;
                         FLUSH_BITS(lsb ? 1 : 0);
                     }
                     CHECK_BITS;
@@ -887,7 +907,7 @@ static void L3_huffman(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const 
             break;
         }
 #define RELOAD_SCALEFACTOR  if (!--np) { np = *sfb++/2; if (!np) break; one = *scf++; }
-#define DEQ_COUNT1(s) if (leaf & (128 >> s)) { dst[s] = ((int32_t)bs_cache < 0) ? -one : one; FLUSH_BITS(1) }
+#define DEQ_COUNT1(s) if (leaf & (128 >> s)) { if (store) dst[s] = ((int32_t)bs_cache < 0) ? -one : one; FLUSH_BITS(1) }
         RELOAD_SCALEFACTOR;
         DEQ_COUNT1(0);
         DEQ_COUNT1(1);
@@ -898,6 +918,18 @@ static void L3_huffman(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const 
     }
 
     bs->pos = layer3gr_limit;
+}
+
+static void L3_huffman(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const float *scf, int layer3gr_limit)
+{
+    L3_huffman_impl(dst, bs, gr_info, scf, layer3gr_limit, 1);
+}
+
+/* Consumes the same bits as L3_huffman but skips dequantization, for a
+ * channel whose spectrum is not used. `dst` is left untouched. */
+static void L3_huffman_skip(float *dst, bs_t *bs, const L3_gr_info_t *gr_info, const float *scf, int layer3gr_limit)
+{
+    L3_huffman_impl(dst, bs, gr_info, scf, layer3gr_limit, 0);
 }
 
 static void L3_midside_stereo(float *left, int n)
@@ -1260,7 +1292,31 @@ static int L3_restore_reservoir(mp3dec_t *h, bs_t *bs, mp3dec_scratch_t *s, int 
     return h->reserv >= main_data_begin;
 }
 
-static void L3_decode(mp3dec_t *h, mp3dec_scratch_t *s, L3_gr_info_t *gr_info, int nch)
+/* RMS of `count` samples at the start of each slot. Slots are `stride` apart. */
+static void mp3d_band_rms(const float *src, int count, int stride, float *dst, int bands)
+{
+    int b;
+    for (b = 0; b < bands; b++, src += stride, dst++)
+    {
+        float sum = 0.f;
+        int i;
+        for (i = 0; i < count; i++)
+            sum += src[i]*src[i];
+        *dst = sqrtf(sum / (float)count);
+    }
+}
+
+static void L3_analyze_bands(mp3dec_t *h, mp3dec_scratch_t *s, const L3_gr_info_t *gr_info, float *band_rms)
+{
+    if (gr_info->n_short_sfb)
+    {
+        int n_long_bands = (gr_info->mixed_block_flag ? 2 : 0) << (int)(HDR_GET_MY_SAMPLE_RATE(h->header) == 2);
+        L3_reorder(s->grbuf[0] + n_long_bands*18, s->syn[0], gr_info->sfbtab + gr_info->n_long_sfb);
+    }
+    mp3d_band_rms(s->grbuf[0], 18, 18, band_rms, MINIMP3_MAX_BANDS);
+}
+
+static void L3_decode(mp3dec_t *h, mp3dec_scratch_t *s, L3_gr_info_t *gr_info, int nch, float *band_rms)
 {
     int ch;
 
@@ -1268,7 +1324,19 @@ static void L3_decode(mp3dec_t *h, mp3dec_scratch_t *s, L3_gr_info_t *gr_info, i
     {
         int layer3gr_limit = s->bs.pos + gr_info[ch].part_23_length;
         L3_decode_scalefactors(h->header, s->ist_pos[ch], &s->bs, gr_info + ch, s->scf, ch);
-        L3_huffman(s->grbuf[ch], &s->bs, gr_info + ch, s->scf, layer3gr_limit);
+        if (band_rms && ch)
+        {
+            L3_huffman_skip(s->grbuf[ch], &s->bs, gr_info + ch, s->scf, layer3gr_limit);
+        } else
+        {
+            L3_huffman(s->grbuf[ch], &s->bs, gr_info + ch, s->scf, layer3gr_limit);
+        }
+    }
+
+    if (band_rms)
+    {
+        L3_analyze_bands(h, s, gr_info, band_rms);
+        return;
     }
 
     if (HDR_TEST_I_STEREO(h->header))
@@ -1799,7 +1867,7 @@ void mp3dec_init(mp3dec_t *dec)
  *             number of consumed (or skippable) bytes, even when 0 is returned
  * @return number of PCM samples per channel, or 0 on error/EOF
  */
-int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info)
+static int mp3d_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info, mp3dec_analyze_t *analyze)
 {
     int i = 0, igr, frame_size = 0, success = 1;
     const uint8_t *hdr;
@@ -1835,7 +1903,7 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
     info->layer = 4 - HDR_GET_LAYER(hdr);
     info->bitrate_kbps = hdr_bitrate_kbps(hdr);
 
-    if (!pcm)
+    if (!pcm && !analyze)
     {
         return hdr_frame_samples(hdr);
     }
@@ -1857,11 +1925,32 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
         success = L3_restore_reservoir(dec, bs_frame, &scratch, main_data_begin);
         if (success)
         {
-            for (igr = 0; igr < (HDR_TEST_MPEG1(hdr) ? 2 : 1); igr++, pcm += 576*info->channels)
+            for (igr = 0; igr < (HDR_TEST_MPEG1(hdr) ? 2 : 1); igr++)
             {
-                memset(scratch.grbuf, 0, sizeof(scratch.grbuf));
-                L3_decode(dec, &scratch, scratch.gr_info + igr*info->channels, info->channels);
-                mp3d_synth_granule(dec->qmf_state, scratch.grbuf[0], 18, info->channels, pcm, scratch.syn[0]);
+                float discard[MINIMP3_MAX_BANDS];
+                float *band_rms = NULL;
+                memset(scratch.grbuf, 0, sizeof(float)*576*(analyze ? 1 : info->channels));
+                if (analyze)
+                {
+                    band_rms = (analyze->granules < MINIMP3_MAX_GRANULES)
+                        ? analyze->gain + analyze->granules*MINIMP3_MAX_BANDS
+                        : discard;
+                }
+                L3_decode(dec, &scratch, scratch.gr_info + igr*info->channels, info->channels, band_rms);
+                if (analyze)
+                {
+                    if (band_rms != discard)
+                    {
+                        analyze->bands = MINIMP3_MAX_BANDS;
+                        analyze->channels = 1;
+                        analyze->hop_samples = 576;
+                        analyze->granules++;
+                    }
+                } else
+                {
+                    mp3d_synth_granule(dec->qmf_state, scratch.grbuf[0], 18, info->channels, pcm, scratch.syn[0]);
+                    pcm += 576*info->channels;
+                }
             }
         }
         L3_save_reservoir(dec, &scratch);
@@ -1880,9 +1969,22 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
             {
                 i = 0;
                 L12_apply_scf_384(sci, sci->scf + igr, scratch.grbuf[0]);
-                mp3d_synth_granule(dec->qmf_state, scratch.grbuf[0], 12, info->channels, pcm, scratch.syn[0]);
+                if (analyze)
+                {
+                    if (analyze->granules < MINIMP3_MAX_GRANULES)
+                    {
+                        mp3d_band_rms(scratch.grbuf[0], 12, 18, analyze->gain + analyze->granules*MINIMP3_MAX_BANDS, MINIMP3_MAX_BANDS);
+                        analyze->bands = MINIMP3_MAX_BANDS;
+                        analyze->channels = 1;
+                        analyze->hop_samples = 384;
+                        analyze->granules++;
+                    }
+                } else
+                {
+                    mp3d_synth_granule(dec->qmf_state, scratch.grbuf[0], 12, info->channels, pcm, scratch.syn[0]);
+                    pcm += 384*info->channels;
+                }
                 memset(scratch.grbuf, 0, sizeof(scratch.grbuf));
-                pcm += 384*info->channels;
             }
             if (bs_frame->pos > bs_frame->limit)
             {
@@ -1893,6 +1995,20 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
 #endif /* MINIMP3_ONLY_MP3 */
     }
     return success*hdr_frame_samples(dec->header);
+}
+
+int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info)
+{
+    return mp3d_decode_frame(dec, mp3, mp3_bytes, pcm, info, NULL);
+}
+
+int mp3dec_analyze_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3dec_analyze_t *out, mp3dec_frame_info_t *info)
+{
+    out->bands = 0;
+    out->channels = 0;
+    out->granules = 0;
+    out->hop_samples = 0;
+    return mp3d_decode_frame(dec, mp3, mp3_bytes, NULL, info, out);
 }
 
 #ifdef MINIMP3_FLOAT_OUTPUT

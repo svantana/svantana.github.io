@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>webdj · mp3 wasm decode</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --line: #232b3a;
+    --text: #dbe2ee;
+    --dim: #8592a8;
+    --accent: #ffb454;
+    --accent2: #5ccfe6;
+    --error: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(1200px 600px at 20% -10%, rgba(92, 207, 230, 0.08), transparent 60%),
+      radial-gradient(1000px 500px at 90% 0%, rgba(255, 180, 84, 0.07), transparent 55%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  main { margin: 0; padding: 0 0 48px; }
+
+  .drop {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: #0a0d13;
+    cursor: pointer;
+    transition: box-shadow 0.15s, background 0.15s;
+  }
+  .drop:hover, .drop:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .drop.over { box-shadow: inset 0 0 0 2px var(--accent2); background: rgba(92, 207, 230, 0.07); }
+  .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .prompt {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    gap: 4px;
+    place-content: center;
+    text-align: center;
+    pointer-events: none;
+  }
+  .prompt strong { font-size: 16px; }
+  .prompt strong span { color: var(--accent); }
+  .prompt span { color: var(--dim); font-size: 13px; }
+  .drop.loaded .prompt { display: none; }
+
+  .marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px rgba(10, 13, 19, 0.55);
+    pointer-events: none;
+    will-change: transform;
+  }
+  .marker::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -5px;
+    border: 6px solid transparent;
+    border-top-color: var(--accent);
+  }
+
+  .status {
+    min-height: 22px;
+    margin: 14px 16px 0;
+    font: 13px ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--dim);
+  }
+  .status.error { color: var(--error); }
+
+  #results { margin-top: 28px; padding: 0 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+  .stat .value { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 16px; margin-top: 2px; }
+  .stat .value small { color: var(--dim); font-size: 12px; }
+
+  .playrow { display: flex; align-items: center; gap: 12px; padding: 12px 0 0 16px; }
+  button.play {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: #10141d;
+    background: var(--accent);
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    transition: filter 0.15s, opacity 0.15s;
+  }
+  button.play:hover:not(:disabled) { filter: brightness(1.1); }
+  button.play:disabled { opacity: 0.4; cursor: default; }
+  button.play svg { display: block; fill: currentColor; }
+  button.play .icon-pause { display: none; }
+  button.play.playing .icon-play { display: none; }
+  button.play.playing .icon-pause { display: block; }
+  .playrow .hint { color: var(--dim); font-size: 12px; }
+
+  figure { margin: 0; }
+  figcaption { color: var(--dim); font-size: 13px; margin: 8px 16px 0; }
+  canvas {
+    display: block;
+    width: 100%;
+    height: clamp(220px, 34vh, 340px);
+    background: #0a0d13;
+  }
+</style>
+</head>
+<body>
+<main>
+  <figure>
+    <label class="drop" id="drop">
+      <input id="file" type="file" accept="audio/mpeg,audio/mp3,.mp3" />
+      <canvas id="spec" aria-label="Subband RMS spectrogram"></canvas>
+      <span class="marker" id="marker" hidden></span>
+      <span class="prompt">
+        <strong><span>Open</span> an MP3</strong>
+        <span>click to choose a file, or drop one here</span>
+      </span>
+    </label>
+    <figcaption>Subband RMS spectrogram (32 MDCT slots, channel 0, stereo not reconstructed) · click to seek, drop an mp3 to replace it</figcaption>
+  </figure>
+
+  <div class="playrow">
+    <button class="play" id="play" disabled aria-label="Play">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path class="icon-play" d="M8 4.5v15l12-7.5z" />
+        <path class="icon-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" />
+      </svg>
+    </button>
+    <span class="hint">plays the PCM decoded by minimp3, not the original file</span>
+  </div>
+
+  <div class="status" id="status">loading wasm…</div>
+
+  <section id="results" hidden>
+    <div class="stats" id="stats"></div>
+  </section>
+</main>
+
+<script src="decoder.js"></script>
+<script>
+'use strict';
+
+const els = {
+  drop: document.getElementById('drop'),
+  file: document.getElementById('file'),
+  status: document.getElementById('status'),
+  results: document.getElementById('results'),
+  stats: document.getElementById('stats'),
+  play: document.getElementById('play'),
+  spec: document.getElementById('spec'),
+  marker: document.getElementById('marker'),
+};
+
+const state = {
+  wasm: null,
+  info: null,
+  buffer: null,
+  source: null,
+  ctx: null,
+  position: 0,   // seconds, when not playing
+  offset: 0,     // seconds into the buffer when the current source started
+  startedAt: 0,  // ctx.currentTime when the current source started
+  timer: 0,      // interval id that keeps the marker in sync with playback
+};
+
+function setStatus(text, isError = false) {
+  els.status.textContent = text;
+  els.status.classList.toggle('error', isError);
+}
+
+function boot() {
+  if (typeof createDecoderModule !== 'function') {
+    setStatus('decoder.js not found — run ./scripts/wasm_build.sh first', true);
+    return;
+  }
+  createDecoderModule()
+    .then((wasm) => {
+      state.wasm = wasm;
+      setStatus('wasm ready — open an mp3');
+    })
+    .catch((err) => setStatus(`failed to load wasm: ${err}`, true));
+}
+
+async function decodeFile(file) {
+  stopPlayback();
+  els.results.hidden = true;
+  setStatus(`decoding ${file.name} (${formatBytes(file.size)})…`);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  try {
+    const wasm = state.wasm;
+    if (!wasm) throw new Error('wasm not ready yet');
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const ptr = wasm._malloc(bytes.length);
+    if (!ptr) throw new Error('wasm out of memory');
+    let jsonPtr = 0;
+    try {
+      wasm.HEAPU8.set(bytes, ptr);
+      jsonPtr = wasm._wasm_decode(ptr, bytes.length);
+    } finally {
+      wasm._free(ptr);
+    }
+    if (!jsonPtr) {
+      throw new Error(wasm.UTF8ToString(wasm._wasm_error()) || 'decode failed');
+    }
+
+    const info = JSON.parse(wasm.UTF8ToString(jsonPtr));
+    info.fileSize = file.size;
+    state.info = info;
+    state.buffer = buildAudioBuffer(info);
+
+    renderStats(info);
+    drawSpectrogram(info);
+    state.position = 0;
+    drawMarker();
+    els.drop.classList.add('loaded');
+    els.results.hidden = false;
+    els.play.disabled = false;
+    setStatus(`decoded ${file.name}`);
+  } catch (err) {
+    setStatus(`error: ${err && err.message ? err.message : err}`, true);
+  }
+}
+
+function buildAudioBuffer(info) {
+  const wasm = state.wasm;
+  if (!state.ctx) {
+    state.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  const ctx = state.ctx;
+  const channels = info.channels;
+  const frames = Math.floor(info.pcmSamples / channels);
+  const buffer = ctx.createBuffer(channels, frames, info.sampleRate);
+  const pcm = new Int16Array(wasm.HEAP16.buffer, wasm._wasm_pcm_ptr(), info.pcmSamples);
+  for (let c = 0; c < channels; c++) {
+    const samples = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) {
+      samples[i] = pcm[i * channels + c] / 32768;
+    }
+    buffer.copyToChannel(samples, c);
+  }
+  return buffer;
+}
+
+function renderStats(info) {
+  const decodeRealtime = info.decodeMs > 0 ? (info.seconds * 1000) / info.decodeMs : 0;
+  const analyzeRealtime = info.analyzeMs > 0 ? (info.specSeconds * 1000) / info.analyzeMs : 0;
+  const rmsDb = info.rms > 0 ? 20 * Math.log10(info.rms) : -Infinity;
+  const tiles = [
+    ['duration', formatTime(info.seconds)],
+    ['mp3 size', formatBytes(info.fileSize)],
+    ['sample rate', `${(info.sampleRate / 1000).toFixed(1)} kHz`],
+    ['channels', channelName(info.channels)],
+    ['mp3 frames', info.frames.toLocaleString()],
+    ['pcm samples', info.pcmSamples.toLocaleString()],
+    ['rms', info.rms.toFixed(3), Number.isFinite(rmsDb) ? `${rmsDb.toFixed(1)} dBFS` : ''],
+    ['decode', `${info.decodeMs.toFixed(1)} ms`, `${decodeRealtime.toFixed(1)}× realtime`],
+    ['analyze', `${info.analyzeMs.toFixed(1)} ms`, `${analyzeRealtime.toFixed(1)}× realtime`],
+    ['spectrogram', `${info.specFrames.toLocaleString()} × ${info.specBands}`, `hop ${info.specHopSamples} samples`],
+  ];
+
+  els.stats.textContent = '';
+  for (const [label, value, sub] of tiles) {
+    const tile = document.createElement('div');
+    tile.className = 'stat';
+
+    const labelEl = document.createElement('div');
+    labelEl.className = 'label';
+    labelEl.textContent = label;
+
+    const valueEl = document.createElement('div');
+    valueEl.className = 'value';
+    valueEl.textContent = value;
+    if (sub) {
+      const small = document.createElement('small');
+      small.textContent = ` ${sub}`;
+      valueEl.append(small);
+    }
+
+    tile.append(labelEl, valueEl);
+    els.stats.append(tile);
+  }
+}
+
+// 256-entry color lookup: black-blue-teal-amber-white.
+const HEAT = (() => {
+  const stops = [
+    [0.0, 10, 12, 18],
+    [0.2, 24, 48, 96],
+    [0.45, 46, 134, 171],
+    [0.65, 241, 196, 15],
+    [0.85, 247, 108, 22],
+    [1.0, 255, 236, 210],
+  ];
+  const lut = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    let s = 0;
+    while (s < stops.length - 2 && t > stops[s + 1][0]) s++;
+    const a = stops[s];
+    const b = stops[s + 1];
+    const u = b[0] === a[0] ? 0 : (t - a[0]) / (b[0] - a[0]);
+    const r = Math.round(a[1] + (b[1] - a[1]) * u);
+    const g = Math.round(a[2] + (b[2] - a[2]) * u);
+    const bl = Math.round(a[3] + (b[3] - a[3]) * u);
+    lut[i] = (255 << 24) | (bl << 16) | (g << 8) | r;
+  }
+  return lut;
+})();
+
+function drawSpectrogram(info) {
+  const wasm = state.wasm;
+  const canvas = els.spec;
+  const cssW = canvas.clientWidth || 800;
+  const cssH = canvas.clientHeight || 260;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const frames = info.specFrames;
+  const bands = info.specBands;
+  const channels = info.specChannels;
+  const gain = new Float32Array(wasm.HEAPF32.buffer, wasm._wasm_gain_ptr(), wasm._wasm_gain_count());
+
+  const off = document.createElement('canvas');
+  off.width = frames;
+  off.height = bands;
+  const octx = off.getContext('2d');
+  const img = octx.createImageData(frames, bands);
+  const px = new Uint32Array(img.data.buffer);
+
+  let peak = 0;
+  for (let i = 0; i < gain.length; i++) {
+    if (gain[i] > peak) peak = gain[i];
+  }
+  if (peak <= 0) peak = 1;
+
+  // map 80 dB of range below the peak onto the color ramp
+  for (let f = 0; f < frames; f++) {
+    const base = f * channels * bands;
+    for (let b = 0; b < bands; b++) {
+      let g = 0;
+      for (let c = 0; c < channels; c++) {
+        const v = gain[base + c * bands + b];
+        if (v > g) g = v;
+      }
+      let t = 0;
+      if (g > 0) {
+        t = 1 + Math.log10(g / peak) / 4;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+      }
+      px[(bands - 1 - b) * frames + f] = HEAT[(t * 255) | 0];
+    }
+  }
+  octx.putImageData(img, 0, 0);
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(off, 0, 0, cssW, cssH);
+
+  ctx.font = '11px ui-monospace, "SF Mono", Menlo, monospace';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(219, 226, 238, 0.6)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+  ctx.shadowBlur = 4;
+  for (let i = 0; i <= 4; i++) {
+    const label = formatTime((info.specSeconds * i) / 4);
+    const x = (cssW * i) / 4;
+    ctx.fillText(label, Math.min(Math.max(x + 4, 4), cssW - ctx.measureText(label).width - 4), cssH - 6);
+  }
+  ctx.shadowBlur = 0;
+}
+
+function setPlaying(playing) {
+  els.play.classList.toggle('playing', playing);
+  els.play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+}
+
+function setFollowing(on) {
+  clearInterval(state.timer);
+  state.timer = on ? setInterval(drawMarker, 33) : 0;
+}
+
+function stopPlayback() {
+  const source = state.source;
+  if (source) {
+    state.position = currentPosition();
+    state.source = null;
+    try { source.stop(); } catch (err) { /* already stopped */ }
+  }
+  setPlaying(false);
+  setFollowing(false);
+  drawMarker();
+}
+
+function currentPosition() {
+  if (!state.source) return state.position;
+  const elapsed = state.offset + (state.ctx.currentTime - state.startedAt);
+  const duration = state.buffer ? state.buffer.duration : elapsed;
+  return Math.min(Math.max(elapsed, 0), duration);
+}
+
+function startPlayback(offset) {
+  const ctx = state.ctx;
+  const source = ctx.createBufferSource();
+  source.buffer = state.buffer;
+  source.connect(ctx.destination);
+  source.onended = () => {
+    if (state.source !== source) return;
+    state.source = null;
+    state.position = 0;
+    setPlaying(false);
+    setFollowing(false);
+    drawMarker();
+  };
+  source.start(0, offset);
+  state.source = source;
+  state.offset = offset;
+  state.startedAt = ctx.currentTime;
+  setPlaying(true);
+  setFollowing(true);
+}
+
+function seek(seconds) {
+  const duration = state.info.seconds;
+  const target = Math.min(Math.max(seconds, 0), duration);
+  if (state.source) {
+    const source = state.source;
+    source.onended = null;
+    state.source = null;
+    try { source.stop(); } catch (err) { /* already stopped */ }
+    startPlayback(target);
+  } else {
+    state.position = target;
+  }
+  drawMarker();
+}
+
+function drawMarker() {
+  if (!state.info) {
+    els.marker.hidden = true;
+    return;
+  }
+  const duration = state.info.seconds;
+  const x = duration > 0 ? (currentPosition() / duration) * els.spec.clientWidth : 0;
+  els.marker.hidden = false;
+  els.marker.style.transform = `translateX(${x.toFixed(1)}px)`;
+}
+
+function formatTime(seconds) {
+  const total = Math.max(0, seconds);
+  const minutes = Math.floor(total / 60);
+  const rest = total - minutes * 60;
+  return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function channelName(channels) {
+  if (channels === 1) return 'mono';
+  if (channels === 2) return 'stereo';
+  return `${channels} ch`;
+}
+
+els.file.addEventListener('change', () => {
+  const file = els.file.files && els.file.files[0];
+  els.file.value = '';
+  if (file) decodeFile(file);
+});
+
+for (const type of ['dragenter', 'dragover']) {
+  els.drop.addEventListener(type, (event) => {
+    event.preventDefault();
+    els.drop.classList.add('over');
+  });
+}
+for (const type of ['dragleave', 'drop']) {
+  els.drop.addEventListener(type, () => els.drop.classList.remove('over'));
+}
+els.drop.addEventListener('drop', (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer.files && event.dataTransfer.files[0];
+  if (file) decodeFile(file);
+});
+
+els.spec.addEventListener('click', (event) => {
+  if (!state.info) return;  // nothing loaded: let the label open the file picker
+  event.preventDefault();
+  const rect = els.spec.getBoundingClientRect();
+  const frac = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
+  seek(frac * state.info.seconds);
+});
+
+els.play.addEventListener('click', async () => {
+  if (!state.buffer) return;
+  if (state.source) {
+    stopPlayback();
+    return;
+  }
+  const ctx = state.ctx;
+  if (ctx.state === 'suspended') await ctx.resume();
+  startPlayback(state.position);
+});
+
+window.addEventListener('resize', drawMarker);
+
+boot();
+</script>
+</body>
+</html>
