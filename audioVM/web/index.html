@@ -18,7 +18,7 @@
     #status { min-width:0; margin-left:auto; overflow:hidden; color:var(--muted); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
     button, .button-link { border:1px solid var(--border); border-radius:0; background:var(--surface-raised); color:var(--text); padding:7px 11px; font:inherit; cursor:pointer; }
     .button-link { text-decoration:none; }
-    button:hover:not(:disabled), .button-link:hover { border-color:var(--accent); }
+    button:hover:not(:disabled):not(.piano-key), .button-link:hover { border-color:var(--accent); }
     button:disabled { cursor:wait; opacity:.55; }
     select { max-width:180px; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); color:var(--text); padding:7px 28px 7px 9px; font:inherit; }
     select:disabled { cursor:wait; opacity:.55; }
@@ -132,12 +132,13 @@
     .piano-key.white:last-of-type { border-right:0; }
     .piano-key.black { position:absolute; z-index:2; top:0; left:0; width:12px; height:60%; border:1px solid var(--border); border-top:0; border-radius:0; background:var(--bg); color:transparent; padding:0 1px 4px; display:flex; align-items:end; justify-content:center; font:9px ui-monospace, monospace; }
     #right-panel:focus-within .piano-key.white, #right-panel:focus-within .piano-key.black { color:var(--muted); }
-    .piano-key:hover { border-color:var(--accent); }
-    .piano-key.active, .piano-key.black.active { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
+    .piano-key:hover:not(.active) { background:var(--surface); }
+    .piano-key.active, .piano-key.black.active { background:rgba(255,153,153,.28); color:var(--accent-text); }
     .piano-key.kit-pad { position:relative; grid-row:1; min-width:0; border:0; border-right:1px solid var(--border); border-radius:0; background:var(--panel); color:var(--text); padding:8px 4px; font:12px ui-monospace, monospace; }
     .piano-key.kit-pad:last-child { border-right:0; }
     .piano-key.kit-pad .key-label { display:block; margin-bottom:6px; color:var(--muted); font-size:10px; }
-    .piano-key.kit-pad.active { background:var(--accent); color:var(--accent-text); }
+    .piano-key.kit-pad.active { background:rgba(255,153,153,.28); color:var(--accent-text); }
+    :root[data-theme="light"] .piano-key.active, :root[data-theme="light"] .piano-key.black.active, :root[data-theme="light"] .piano-key.kit-pad.active { background:rgba(255,153,153,.4); }
     @media (max-width:720px) { body { height:auto; min-height:100vh; overflow:auto; } main, main.ops-collapsed { grid-template-columns:1fr; grid-template-rows:auto minmax(340px, 56vh) auto; height:auto; min-height:100vh; overflow:visible; } #operator-sidebar, #operator-resize, #editor-panel, #player-resize, #right-panel { grid-column:auto; } .resize-handle { display:none; } #operator-sidebar { max-height:42vh; } section + section { border:0; border-top:1px solid var(--border); } #controls-scroll { min-height:220px; } }
   </style>
 </head>
