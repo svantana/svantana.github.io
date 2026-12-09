@@ -97,7 +97,7 @@ function ensureAudio(){
    The octave set and weights are chosen so the weighted mean pitch of the three waves (the tonal centre of
    gravity, measured in log-frequency) is exactly CENTER for every note: low notes get upper octaves added,
    high notes get lower octaves added. SPREAD keeps all three waves audible. */
-const CENTER=66, SPREAD=0.12;
+const CENTER=66, SPREAD=0.12, DETUNE_CENTS=5;   // octave layers are detuned -5 / 0 / +5 cents (low / mid / high)
 function timbre(m){
   const x=(CENTER-m)/12, k=Math.round(x), d=x-k;               // d in [-0.5, 0.5]
   const wLo=SPREAD+Math.max(-d,0), wHi=SPREAD+Math.max(d,0), wMid=1-wLo-wHi;
@@ -106,9 +106,9 @@ function timbre(m){
 function startVoice(m,level){
   const t=ac.currentTime,vel=0.25;
   const g=ac.createGain(),lv=ac.createGain(); lv.gain.value=level;
-  const oscs=timbre(m).map(([pm,w])=>{
+  const oscs=timbre(m).map(([pm,w],i)=>{
     const o=ac.createOscillator(),ow=ac.createGain();
-    o.type='triangle'; o.frequency.value=440*Math.pow(2,(pm-69)/12); ow.gain.value=w;
+    o.type='triangle'; o.frequency.value=440*Math.pow(2,(pm-69)/12); o.detune.value=(i-1)*DETUNE_CENTS; ow.gain.value=w;
     o.connect(ow); ow.connect(g); o.start(t); return o;
   });
   g.connect(lv); lv.connect(master);
