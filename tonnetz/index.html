@@ -88,28 +88,38 @@ function ensureAudio(){
   if(!ac){
     ac=new (window.AudioContext||window.webkitAudioContext)();
     master=ac.createGain(); master.gain.value=0.8;
-    const comp=ac.createDynamicsCompressor(),dry=ac.createGain(),wet=ac.createGain(),dl=ac.createDelay(1),fb=ac.createGain();
-    dl.delayTime.value=0.23; fb.gain.value=0.32; wet.gain.value=0.22;
-    master.connect(dry); master.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet);
-    dry.connect(comp); wet.connect(comp); comp.connect(ac.destination);
+    const comp=ac.createDynamicsCompressor();
+    master.connect(comp); comp.connect(ac.destination);
   }
   if(ac.state==='suspended') ac.resume();
 }
+/* Timbre: every note is a weighted sum of three triangle waves, one octave apart, all the same pitch class.
+   The octave set and weights are chosen so the weighted mean pitch of the three waves (the tonal centre of
+   gravity, measured in log-frequency) is exactly CENTER for every note: low notes get upper octaves added,
+   high notes get lower octaves added. SPREAD keeps all three waves audible. */
+const CENTER=66, SPREAD=0.12;
+function timbre(m){
+  const x=(CENTER-m)/12, k=Math.round(x), d=x-k;               // d in [-0.5, 0.5]
+  const wLo=SPREAD+Math.max(-d,0), wHi=SPREAD+Math.max(d,0), wMid=1-wLo-wHi;
+  return [[m+12*(k-1),wLo],[m+12*k,wMid],[m+12*(k+1),wHi]];     // [midi, weight]; sum(w*(midi-m)/12) = d
+}
 function startVoice(m,level){
-  const t=ac.currentTime,f=440*Math.pow(2,(m-69)/12),vel=0.25;
-  const g=ac.createGain(),lv=ac.createGain(),lp=ac.createBiquadFilter();
-  lp.type='lowpass'; lp.frequency.value=Math.min(5000,f*6); lp.Q.value=0.6; lv.gain.value=level;
-  const o1=ac.createOscillator(),o2=ac.createOscillator(),g2=ac.createGain();
-  o1.type='triangle'; o1.frequency.value=f; o2.type='sine'; o2.frequency.value=f*2; g2.gain.value=0.3;
-  o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(lv); lv.connect(master);
+  const t=ac.currentTime,vel=0.25;
+  const g=ac.createGain(),lv=ac.createGain(); lv.gain.value=level;
+  const oscs=timbre(m).map(([pm,w])=>{
+    const o=ac.createOscillator(),ow=ac.createGain();
+    o.type='triangle'; o.frequency.value=440*Math.pow(2,(pm-69)/12); ow.gain.value=w;
+    o.connect(ow); ow.connect(g); o.start(t); return o;
+  });
+  g.connect(lv); lv.connect(master);
   g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vel,t+0.02); g.gain.setTargetAtTime(vel*0.72,t+0.03,0.5);
-  o1.start(t); o2.start(t); voices.set(m,{g,lv,o1,o2});
+  voices.set(m,{g,lv,oscs});
 }
 function stopVoice(m){
   const v=voices.get(m); if(!v) return; voices.delete(m);
   const t=ac.currentTime;
   v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value,t); v.g.gain.setTargetAtTime(0,t,0.09);
-  v.o1.stop(t+0.7); v.o2.stop(t+0.7);
+  v.oscs.forEach(o=>o.stop(t+0.7));
 }
 function setNotes(h){
   if(!ac) return;
@@ -122,7 +132,51 @@ function setNotes(h){
 }
 
 /* ---------- interaction ---------- */
-function apply(h){cur=h; setNotes(h); schedule();}
+/* Keyboard: the four main key rows are staggered like the lattice's triangle strips, so each key is one
+   triangle (alternating major/minor along a row), laid out around the middle of the grid. Keys are matched by
+   physical position (event.code), so this works on any layout; labels follow the detected layout. */
+const ROWS=[
+  {r:2, n0:-9, codes:['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9','Digit0','Minus','Equal']},
+  {r:1, n0:-8, codes:['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP','BracketLeft','BracketRight']},
+  {r:0, n0:-6, codes:['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL','Semicolon','Quote']},
+  {r:-1,n0:-5, codes:['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM','Comma','Period','Slash']}
+];
+const KEYTRI=new Map();
+for(const row of ROWS) row.codes.forEach((c,j)=>{
+  const n=row.n0+j, q=Math.floor(n/2), up=(((n%2)+2)%2)===0;
+  KEYTRI.set(c,triDesc(q,row.r,up));
+});
+const PUNCT={Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']',Semicolon:';',Quote:"'",Comma:',',Period:'.',Slash:'/'};
+let layoutMap=null; const learned={};
+if(navigator.keyboard&&navigator.keyboard.getLayoutMap){
+  navigator.keyboard.getLayoutMap().then(m=>{layoutMap=m;schedule();}).catch(()=>{});
+}
+function keyLabel(code){
+  const l=layoutMap&&layoutMap.get(code); if(l) return l.toUpperCase();
+  if(learned[code]) return learned[code];
+  return code.startsWith('Key')?code[3]:code.startsWith('Digit')?code[5]:(PUNCT[code]||'');
+}
+let mh=null; const keysDown=new Set();
+function refresh(){
+  const kt=[...keysDown].map(c=>KEYTRI.get(c)).filter(Boolean);
+  const nodes=new Map(), tris=[];
+  const add=(q,r,L)=>{const k=q+','+r,e=nodes.get(k)||{q,r,L:0}; e.L=Math.min(1,e.L+L); nodes.set(k,e);};
+  if(mh){mh.nodes.forEach(n=>add(n.q,n.r,n.L)); tris.push(...mh.tris);}
+  for(const t of kt){t.nodes.forEach(([q,r])=>add(q,r,1)); tris.push({t,w:1});}
+  cur=(mh||kt.length)?{nodes:[...nodes.values()],tris}:null;
+  setNotes(cur); schedule();
+}
+function apply(h){mh=h; refresh();}
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  if(!KEYTRI.has(e.code)) return;
+  e.preventDefault();
+  if(e.key.length===1&&!e.shiftKey&&!layoutMap&&learned[e.code]!==e.key.toUpperCase()){learned[e.code]=e.key.toUpperCase(); schedule();}
+  if(e.repeat) return;
+  ensureAudio(); keysDown.add(e.code); refresh();
+});
+addEventListener('keyup',e=>{ if(keysDown.delete(e.code)) refresh(); });
+addEventListener('blur',()=>{ if(keysDown.size){keysDown.clear(); refresh();} });
 const pos=e=>{const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top];};
 cv.addEventListener('pointerdown',e=>{e.preventDefault();ensureAudio();down=true;cv.setPointerCapture(e.pointerId);apply(field(...pos(e)));});
 cv.addEventListener('pointermove',e=>{if(down) apply(field(...pos(e)));});
@@ -164,6 +218,15 @@ function draw(){
     ctx.strokeStyle=act(w); ctx.lineWidth=3; ctx.stroke();
   }
   ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font=`400 ${Math.round(W*0.15)}px 'Bricolage Grotesque',system-ui,sans-serif`;
+  ctx.fillStyle='rgba(255,255,255,0.26)'; ctx.textBaseline='alphabetic';
+  for(const [code,t] of KEYTRI){
+    let sx=0,sy=0; for(const [nq,nr] of t.nodes){sx+=px(nq,nr);sy+=py(nq,nr);}
+    const lbl=keyLabel(code), m=ctx.measureText(lbl);
+    // x: triangle centre. y: middle of the triangle strip, so every label in a row sits on one line
+    ctx.fillText(lbl,sx/3,py(0,t.r)-H/2+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
+  }
+  ctx.textBaseline='middle';
   ctx.font=`600 ${Math.round(W*0.19)}px 'Bricolage Grotesque',system-ui,sans-serif`;
   for(let r=-rMax;r<=rMax;r++){
     const [q0,q1]=qr(r);
