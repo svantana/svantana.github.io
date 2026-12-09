@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Calling a C square root function from js</title>
+    {{{ FONTMIXER }}}
+    <p id="pLoadFont">Load Font</p>
+    <p id="pGetData">Get Data</p>
+    <canvas width=700 height=500 id="theCanvas"/>
+  </head>
+  <body>
+  </body>
+</html>
+
+<script type="text/javascript" src="emTest.js"></script>
+<script language="javascript" type="text/javascript">
+  // Does it matter if I put it out here? ...seems to work
+  var body           = document.getElementsByTagName('body')[0]
+  onLoadClick = function() {
+      var loadFont = Module.cwrap('loadFont', 'number', ['number', 'string']);
+      var numBytes = loadFont(0, 'http://fonts.gstatic.com/s/librefranklin/v2/jizGREVItHgc8qDIbSTKq4XkRiUa47Y0q14.ttf');
+      console.log("Triggered load.");
+  }
+  onGetClick = function() {
+      var t0 = performance.now();
+      var stringFunc = Module.cwrap('setString', 'number', ['string']);
+      var sizeFunc = Module.cwrap('bezierDataSize', 'number', ['number']);
+      var getFunc = Module.cwrap('getBezierData', 'number', ['number']);
+      stringFunc("Test.");
+      var numBezFloats = sizeFunc(0);
+      var numBezBytes = numBezFloats*4;
+      var dataPtr = Module._malloc(numBezBytes);
+      // Copy data to Emscripten heap (directly accessed from Module.HEAPU8)
+      var dataHeap = new Uint8Array(Module.HEAPU8.buffer, dataPtr, numBezBytes);
+      dataHeap.set(new Uint8Array(dataPtr.buffer));
+      getFunc(dataHeap.byteOffset, numBezFloats); // Call function and get result
+      var bezData = new Float32Array(dataHeap.buffer, dataHeap.byteOffset, numBezBytes);
+      
+      var theCanvas = document.getElementById('theCanvas');
+      var ctx = theCanvas.getContext('2d');
+      //var grd=ctx.createLinearGradient(0,0,window.innerWidth,window.innerHeight);
+      //grd.addColorStop(0,"#d8ddff");
+      //grd.addColorStop(1,"#c8ccff");
+      ctx.fillStyle = "#ffeedd";
+      ctx.fillRect(0, 0, theCanvas.width, theCanvas.height);
+      
+      for (var i=0; i<numBezFloats; i++) {
+          //console.log(i + ": " + bezData[i]);
+      }
+      
+      var dx = 10, dy = 300, kx=.3, ky=-kx;
+      ctx.beginPath();
+      var i0=0;
+      while (i0<numBezFloats) {
+          var i1 = numBezFloats; // find splitter
+          for (var i=i0; i<numBezFloats; i+=6) {
+              if (bezData[i]>1e24) {
+                  i1 = i;
+                  break;
+              }
+          }
+          //console.log("Drawing " + i0 + " to " + i1 + " (" + bezData[i0+0] + "," + bezData[i0+1] + ")");
+          ctx.moveTo(dx+kx*bezData[i0+0], dy+ky*bezData[i0+1]);
+          for (var i=i0+2; i<i1-6; i+=6) {
+              ctx.bezierCurveTo(dx+kx*bezData[i+0], dy+ky*bezData[i+1], 
+                                dx+kx*bezData[i+2], dy+ky*bezData[i+3], 
+                                dx+kx*bezData[i+4], dy+ky*bezData[i+5]);
+          }
+          ctx.bezierCurveTo(dx+kx*bezData[i1-4], dy+ky*bezData[i1-3], 
+                            dx+kx*bezData[i1-2], dy+ky*bezData[i1-1], 
+                            dx+kx*bezData[i0+0], dy+ky*bezData[i0+1]);
+          ctx.closePath();
+          i0 = i1+1;
+      }
+      //console.log("Decoded " + i0 + " of " + numBezFloats + " points.")
+      ctx.fillStyle = "rgba(255,20,20,0.5)";
+      ctx.strokeStyle = "rgba(30,30,50,0.4)";
+      ctx.lineWidth = 1;
+      ctx.fill();
+      ctx.stroke();
+      Module._free(dataHeap.byteOffset); // Free memory
+      var t1 = performance.now();
+      console.log("Rendering " + numBezFloats + " beziers took " + (t1 - t0) + " milliseconds.")
+  }
+  document.getElementById("pLoadFont").onclick = onLoadClick;
+  document.getElementById("pGetData").onclick = onGetClick;
+
+</script>

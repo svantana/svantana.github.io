@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<head>
+    <meta charset="utf-8">
+    <title>FontMix</title>
+    <link rel="shortcut icon" type="image/x-icon" href="https://heartofnoise.com/honLogo.png">
+    <style>
+    html, body {
+      width: 100%; height: 100%; margin: 0px; border: 0; text-transform: none;
+      display: block;  /* No floating content on sides */
+    }
+    select {
+        
+    background-image: url("data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4NCjwhLS0gR2VuZXJhdG9yOiBBZG9iZSBJbGx1c3RyYXRvciAxNy4xLjAsIFNWRyBFeHBvcnQgUGx1Zy1JbiAuIFNWRyBWZXJzaW9uOiA2LjAwIEJ1aWxkIDApICAtLT4NCjwhRE9DVFlQRSBzdmcgUFVCTElDICItLy9XM0MvL0RURCBTVkcgMS4xLy9FTiIgImh0dHA6Ly93d3cudzMub3JnL0dyYXBoaWNzL1NWRy8xLjEvRFREL3N2ZzExLmR0ZCI+DQo8c3ZnIHZlcnNpb249IjEuMSIgaWQ9IkxheWVyXzEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHg9IjBweCIgeT0iMHB4Ig0KCSB3aWR0aD0iNy43cHgiIGhlaWdodD0iNC4zcHgiIHZpZXdCb3g9IjAgMCA3LjcgNC4zIiBlbmFibGUtYmFja2dyb3VuZD0ibmV3IDAgMCA3LjcgNC4zIiB4bWw6c3BhY2U9InByZXNlcnZlIj4NCjxwYXRoIGZpbGw9IiM5OTk5OTkiIGQ9Ik03LjEsMC4xQzYuNywwLjUsMy45LDMuMiwzLjksMy4yUzEsMC41LDAuNiwwLjFTMCwwLjcsMCwwLjdsMy45LDMuNmwzLjgtMy42QzcuNywwLjcsNy41LTAuMyw3LjEsMC4xeiIvPg0KPC9zdmc+DQo=");
+    background-repeat: no-repeat; background-position: right 10px center; background-color: #ffffff;
+    border: 1px solid; color: #293745; padding: 6px 10px; width: 200px;
+    text-indent: 0.01px; text-overflow: ''; text-transform: none; letter-spacing: 1px;
+    border-radius: 2px; border: 1px solid #cccccc;
+    -webkit-appearance: none; -moz-appearance: none; appearance: none;
+    }
+    td {
+        padding: 3px;
+    }
+    </style>
+</head>
+
+<body>
+    <div width="100%" style="background-color: #f0f0f0;">
+    </select>
+    <table align="center" style="padding: 8px;">
+    <tr>
+        <td><select class="font-selector" data-option="option1" id="fontBox0" onchange="onFontBox(0)"/></td>
+        <td><input type="text" id="textBox" value="" maxlength="20" style="width: 300px; height: 21px;"></td>
+        <td><select class="font-selector" data-option="option1" id="fontBox1" onchange="onFontBox(1)"/></td>
+    </tr>
+    <tr>
+        <td><select class="font-selector" data-option="option1" id="variBox0" onchange="onVariBox(0)"></td>
+        <td>
+			<input type="range" min="-100" max="200" value="50" class="slider" id="fontMixSlider" style="width: 200px;">
+			<span id="mixText" style="font-family: courier;"></span>
+		</td>
+        <td><select class="font-selector" data-option="option1" id="variBox1" onchange="onVariBox(1)"></td>
+    </tr>
+    </table> 
+    </div>
+    <canvas id='theCanvas' style='left:0px;'></canvas>
+    <div id="bottomInfo" style='max-width: 600px; margin: auto;'>
+    <button type="button" id="getSvgButton" onclick="onGetSvgButton()">Get SVG</button>
+    <button type="button" id="getLinkButton" onclick="onGetLinkButton()">Get Link</button>
+    <h1>FontMixer is an experiment by Svantana.</h1>
+    <p>Select two google fonts from the dropdowns and explore the path between them - and beyond!</p>
+	<p id="svgText" style="font-family: courier; font-size: 8px; background-color: #fcf;"></p>
+</div>
+</body>
+    
+<script>
+    // fontMixer.js instantiates the wasm module asynchronously, so nothing that
+    // touches Module may run before onRuntimeInitialized fires.
+    var Module = { onRuntimeInitialized: function () { start(); } };
+</script>
+<script type="text/javascript" src="fontMixer.js"></script>
+<script type="text/javascript" src="fontList.js"></script>
+<script type='application/ecmascript' src='canvas-getsvg.js'></script>
+<script>
+    var setString, getBezSize, getBezData, setMix, loadFontFromBytes;
+    var theCanvas = document.getElementById('theCanvas');
+    var canvasContext = theCanvas.getContext('2d');
+    var slider = document.getElementById("fontMixSlider");
+    var textBox = document.getElementById("textBox");
+    var fontDict = JSON.parse(fontJson);
+    var fontNames = Object.keys(fontDict)
+    fontNames.sort()
+
+    function removeOptions(selectbox) {
+        var i;
+        for(i = selectbox.options.length - 1 ; i >= 0 ; i--) {
+            selectbox.remove(i);
+        }
+    }
+    function downloadFinished() {
+        console.log("Finished download, redrawing...");
+        drawToContext(canvasContext);
+    }
+    function onFontGetSuccess(fontIndex) {
+        
+    }
+    function getQueryVariable(variable) {
+        var query = window.location.search.substring(1);
+        var vars = query.split("&");
+        for (var i=0;i<vars.length;i++) {
+            var pair = vars[i].split("=");
+            if (pair[0] == variable) {
+                return pair[1];
+            }
+        }
+        return null;
+    }
+    
+    function onVariBox(ind) {
+        var fontBox = document.getElementById("fontBox" + ind);
+        var variBox = document.getElementById("variBox" + ind);
+        var fontName = fontBox.options[ fontBox.selectedIndex ].text;
+        var variName = variBox.options[ variBox.selectedIndex ].text;
+        var fontPath = fontDict[fontName][variName];
+        if (!fontPath) {
+            console.log("No file listed for " + fontName + "-" + variName);
+            return;
+        }
+        url = 'https://fonts.gstatic.com/s/' + fontPath;
+        console.log("Loading font " + fontName + "-" + variName + " from url=" + url + " in slot=" + ind);
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.responseType = 'arraybuffer';
+        xhr.onload = function(e) {
+            if (this.status !== 200) {
+                console.log("Fontload error: HTTP " + this.status + " for " + url);
+                return;
+            }
+            var fontBytes = new Uint8Array(this.response);
+            // Copy the font into the wasm heap; the Font constructor copies it again,
+            // so the buffer can be released right after the call.
+            var ptr = Module._malloc(fontBytes.length);
+            Module.HEAPU8.set(fontBytes, ptr);
+            var rc = loadFontFromBytes(ind, ptr, fontBytes.length);
+            Module._free(ptr);
+            if (rc !== 0) {
+                console.log("Font " + fontName + "-" + variName + " could not be parsed.");
+                return;
+            }
+            drawToContext(canvasContext);
+        };
+        xhr.onerror = function () {
+            console.log("Fontload error: " + url);
+        };
+        xhr.send();
+    }
+    function onFontBox(ind) {
+        var fontBox = document.getElementById("fontBox" + ind);
+        var variBox = document.getElementById("variBox" + ind);
+        var fontName = fontBox.options[ fontBox.selectedIndex ].text;
+        //console.log("New font" + ind + ": " + fontName);
+        removeOptions(variBox);
+        var qVari = getQueryVariable('v'+b);
+        var variCount = 0;
+        for (vari in fontDict[fontName]) {
+            //console.log("Adding " + vari);
+            var c = document.createElement("option");
+            c.text = vari;
+            variBox.options.add(c);
+            if (vari.replace(" ","")==qVari) {
+                variBox.selectedIndex = variCount;
+            }
+            variCount += 1;
+        }
+        onVariBox(ind);
+    }
+        
+    function start() {
+        setString = Module.cwrap('setString', 'number', ['string']);
+        getBezSize = Module.cwrap('bezierDataSize', 'number', []);
+        getBezData = Module.cwrap('getBezierData', 'number', ['number', 'number']);
+        setMix = Module.cwrap('setMix', 'number', ['number']);
+        loadFontFromBytes = Module.cwrap('loadFontFromBytes', 'number', ['number', 'number', 'number']);
+
+        //console.log("Font Json Length: " + fontJson.length + ", font dict length: " + fontNames.length);
+        defaultFonts = ['Dosis', 'Hind'];
+        for (b=0; b<2; b++) {
+            var fontBox = document.getElementById("fontBox" + b);
+            var qFont = getQueryVariable('f'+b);
+            if (qFont==null) {
+                qFont = defaultFonts[b];
+            }
+            for (var i=0; i<fontNames.length; i++) {
+                var c = document.createElement("option");
+                c.text = fontNames[i];
+                fontBox.options.add(c);
+                if (fontNames[i].replace(" ","")==qFont) {
+                    fontBox.selectedIndex = i;
+                }
+            }
+            onFontBox(b);
+        }
+
+        var sliderString = getQueryVariable('mix');
+        var sliderValue = Number(sliderString);
+        if (sliderString!=null && sliderValue>=-1000 && sliderValue<=1000) {
+            slider.value = sliderValue;
+            setMix(slider.value / 100.0);
+        }
+        slider.oninput = function() {
+            setMix(this.value / 100.0);
+            document.getElementById("mixText").innerHTML = Math.round(this.value).toString() + "%";
+            drawToContext(canvasContext);
+        }
+
+        function onTextBox() {
+            console.log("New text: " + textBox.value);
+            setString(textBox.value);
+            drawToContext(canvasContext);
+        }
+        textBox.oninput = onTextBox;
+        var textBoxString = getQueryVariable('txt');
+        if (textBoxString==null) {
+            textBoxString = 'FontMix!';
+        }
+        textBox.value = decodeURI(textBoxString);
+
+        window.addEventListener('resize', resizeCanvas, false);
+        resizeCanvas();
+        onTextBox();
+    }
+
+    function drawToContext(ctx) {
+        var t0 = performance.now();
+        ctx.fillStyle = "#f0f0f0";
+        ctx.fillRect(0, 0, theCanvas.width, theCanvas.height);
+
+        var numBezFloats = getBezSize(0);
+        if (numBezFloats <= 0) {
+            return; // no glyph data yet (fonts still loading)
+        }
+        var numBezBytes = numBezFloats*4;
+        var dataPtr = Module._malloc(numBezBytes);
+        getBezData(dataPtr, numBezFloats);
+        // Read the heap after the call: _malloc may have grown (and re-created) the memory views.
+        var bezData = new Float32Array(Module.HEAPU8.buffer, dataPtr, numBezFloats);
+        
+        var xMax=-1e20, xMin=1e20, yMax=-1e20, yMin=1e20;
+        for (var i=0; i<numBezFloats; i++) {
+            for (; i<numBezFloats; i+=6) {
+                if (bezData[i]>1e24) {
+                    break;
+                }
+                xMax = Math.max(xMax, bezData[i]);
+                xMin = Math.min(xMin, bezData[i]);
+                yMax = Math.max(yMax, bezData[i+1]);
+                yMin = Math.min(yMin, bezData[i+1]);
+            }
+        }
+        var xWin = theCanvas.width, yWin = theCanvas.height;
+        var xScale = .8 * xWin / (xMax-xMin);
+        var yScale = .7 * yWin / (yMax-yMin);
+        var scale = Math.min(xScale, yScale);
+        var dx = .5 * (xWin - scale * (xMax+xMin)), kx= scale;
+        var dy = .5 * (yWin + scale * (yMax+yMin)), ky=-scale;
+        ctx.beginPath();
+        var i0=0;
+        while (i0<numBezFloats) {
+            var i1 = numBezFloats; // find splitter
+            for (var i=i0; i<numBezFloats; i+=6) {
+                if (bezData[i]>1e24) {
+                    i1 = i;
+                    break;
+                }
+            }
+            //console.log("Drawing " + i0 + " to " + i1 + " (" + bezData[i0+0] + "," + bezData[i0+1] + ")");
+            ctx.moveTo(dx+kx*bezData[i0+0], dy+ky*bezData[i0+1]);
+            for (var i=i0+2; i<i1-6; i+=6) {
+                ctx.bezierCurveTo(dx+kx*bezData[i+0], dy+ky*bezData[i+1], 
+                                  dx+kx*bezData[i+2], dy+ky*bezData[i+3], 
+                                  dx+kx*bezData[i+4], dy+ky*bezData[i+5]);
+            }
+            ctx.bezierCurveTo(dx+kx*bezData[i1-4], dy+ky*bezData[i1-3], 
+                              dx+kx*bezData[i1-2], dy+ky*bezData[i1-1], 
+                              dx+kx*bezData[i0+0], dy+ky*bezData[i0+1]);
+            ctx.closePath();
+            i0 = i1+1;
+        }
+        //console.log("Decoded " + i0 + " of " + numBezFloats + " points.")
+        ctx.fillStyle = "rgba(30,30,30,1.0)";
+        ctx.fill();
+        //ctx.strokeStyle = "rgba(30,30,50,0.4)";
+        //ctx.lineWidth = 1;
+        //ctx.stroke();
+        Module._free(dataPtr); // Free memory
+        var t1 = performance.now();
+        //console.log("Rendering " + numBezFloats + " beziers took " + (t1 - t0) + " milliseconds.")
+    }
+    
+    function onGetSvgButton() {
+        var canvasSVGContext = new CanvasSVG.Deferred();
+        canvasSVGContext.wrapCanvas(theCanvas);
+        var wrappedCanvasContext = theCanvas.getContext("2d");
+        drawToContext(wrappedCanvasContext);
+        var svg = wrappedCanvasContext.getSVG();
+        var svgText = svg.innerHTML;
+		var svgTagText = '<svg version="1.1" baseProfile="full" xmlns="http://www.w3.org/2000/svg">' + svgText + '</svg>';
+        console.log("printing svg of size=" + svgTagText.length.toString());
+		//alert(svgTagText);
+		document.getElementById("svgText").innerText = svgTagText;
+        delete canvasSVGContext;
+    }
+    function onGetLinkButton() {
+        var url = window.location.href.split('?')[0] + "?";
+        for (var f=0; f<2; f++) {
+            var fontBox = document.getElementById("fontBox" + f);
+            var variBox = document.getElementById("variBox" + f);
+            var fontName = fontBox.options[ fontBox.selectedIndex ].text;
+            var variName = variBox.options[ variBox.selectedIndex ].text;
+            url += "f"+f+"=" + fontName.replace(" ","") + "&v"+f+"=" +  variName.replace(" ","") + "&";
+        }
+        var textBox = document.getElementById("textBox");
+        url += "txt=" + encodeURI(textBox.value) + "&mix=" + slider.value;
+        alert(url);
+    }
+    function resizeCanvas() {
+        theCanvas.width = window.innerWidth;
+        theCanvas.height = 500;
+        drawToContext(canvasContext);
+        console.log("New window size: " + window.innerWidth + " x " + window.innerHeight);
+    }
+
+</script> 
+</html>
