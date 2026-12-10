@@ -22,10 +22,28 @@
 html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
 body{margin:0;height:100%;background:var(--bg);overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer;display:block}
+#mode{position:fixed;left:16px;top:calc(env(safe-area-inset-top,0px) + 14px);display:flex;padding:3px;gap:2px;
+  border:1px solid var(--line);border-radius:999px;background:var(--bg);font:600 13px 'Bricolage Grotesque',system-ui,sans-serif}
+#mode button{all:unset;cursor:pointer;padding:6px 14px;border-radius:999px;color:CanvasText;opacity:.65}
+#mode button[aria-pressed="true"]{background:CanvasText;color:Canvas;opacity:1}
+#mode button:focus-visible{outline:2px solid CanvasText;outline-offset:2px}
+#wave{position:fixed;right:16px;top:calc(env(safe-area-inset-top,0px) + 14px);display:flex;padding:3px;gap:2px;
+  border:1px solid var(--line);border-radius:999px;background:var(--bg)}
+#wave button{all:unset;cursor:pointer;display:flex;padding:6px 11px;border-radius:999px;color:CanvasText;opacity:.65}
+#wave button[aria-pressed="true"]{background:CanvasText;color:Canvas;opacity:1}
+#wave button:focus-visible{outline:2px solid CanvasText;outline-offset:2px}
+#wave svg{width:22px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="Tonnetz: press and drag to play notes and chords"></canvas>
+<div id="mode" role="group" aria-label="Layout"><button data-m="net" aria-pressed="false">Net</button><button data-m="circle" aria-pressed="true">Circle</button><button data-m="spiral" aria-pressed="false">Spiral</button></div>
+<div id="wave" role="group" aria-label="Waveform">
+  <button data-w="sine" aria-label="Sine" aria-pressed="false"><svg viewBox="0 0 22 14"><path d="M1 7C4 0 8 0 11 7S18 14 21 7"/></svg></button>
+  <button data-w="triangle" aria-label="Triangle" aria-pressed="false"><svg viewBox="0 0 22 14"><path d="M1 7L6.5 1.5L15.5 12.5L21 7"/></svg></button>
+  <button data-w="sawtooth" aria-label="Saw" aria-pressed="true"><svg viewBox="0 0 22 14"><path d="M1 11L11 3V11L21 3"/></svg></button>
+  <button data-w="square" aria-label="Square" aria-pressed="false"><svg viewBox="0 0 22 14"><path d="M1 11V3H11V11H21V3"/></svg></button>
+</div>
 <script>
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 const BLACK=new Set([1,3,6,8,10]), C_RED='#d6322c';
@@ -33,14 +51,92 @@ const cv=document.getElementById('c'), ctx=cv.getContext('2d');
 let W=90,H=0,cx=0,cy=0,dpr=1,vw=0,vh=0,cur=null,down=false,dark=true,raf=0;
 
 const pc=(q,r)=>(((7*q+4*r)%12)+12)%12;
-const midi=(q,r)=>60+7*q+4*r;              // each node has one exact pitch; centre C = middle C
-const px=(q,r)=>cx+q*W+r*W/2, py=(q,r)=>cy-r*H;
+const midi=(q,r)=>ring?60+pc(q,r):60+7*q+4*r;              // each node has one exact pitch; centre C = middle C
+/* View modes. Plane: the infinite lattice. Ring: the Tonnetz is periodic (a torus), and one row of 24 triangles
+   contains every major and minor triad exactly once, so that row is bent into a circle: fifths run clockwise,
+   C at the top. The ring's inner and outer edges are the same edge, joined with a 4-step shift (the thirds axis). */
+let ring=true, spiral=false, modeName='circle';   // ring = folded view (circle or spiral)
+// Spiral: radius grows by a factor SP_G per turn, SP_T turns reach the screen corners, SP_K scales node size to the local radius
+const SP_G=1.8, SP_T=4.2, SP_K=0.221, SP_QMIN=-13;   // SP_QMIN: start one turn further in, so no wedge is left empty at the centre
+const SP_R0=()=>Math.hypot(vw,vh)/2/Math.pow(SP_G,SP_T);
+const spiralQMax=()=>Math.ceil(3.5*(SP_T+0.7-6/3.5));
+const RING_IN=()=>12*W/(2*Math.PI)-H/2;
+const ang=(q,r)=>2*Math.PI*(q+r/2)/12-Math.PI/2;
+/* Spiral: the same 24-triangle row, wound so that each turn is exactly one row wide and one turn = 3.5 W of
+   lattice (7 triangles). Because (q,r+1) is the same node as (q+4,r), the outer edge of one turn lands exactly on
+   the inner edge of the next, so the two copies of every node (including both C's) coincide. */
+function ringPos(q,r){
+  const th=spiral?2*Math.PI*(q+r/2)/3.5-Math.PI/2:ang(q,r);
+  const rho=spiral?SP_R0()*Math.pow(SP_G,r+(q+r/2)/3.5+6/3.5):RING_IN()+r*H;
+  return [cx+rho*Math.cos(th),cy+rho*Math.sin(th)];
+}
+const px=(q,r)=>ring?ringPos(q,r)[0]:cx+q*W+r*W/2;
+const py=(q,r)=>ring?ringPos(q,r)[1]:cy-r*H;
+function layout(){
+  W=spiral?100:ring?Math.min(150,Math.min(vw,vh)*0.196):Math.max(64,Math.min(112,vw/8.5));
+  H=W*Math.sqrt(3)/2; cx=vw/2; cy=vh/2+(ring?0:10);
+}
+// screen -> plane coordinates (X along the row, Y up); in ring mode angle -> X and radius -> Y, so the field wraps seamlessly
+function toPlane(sx,sy){
+  if(!ring) return [sx-cx,cy-sy];
+  if(spiral){   // pick the turn n that puts the point inside the row; other turns are the same torus point
+    const dx=sx-cx,dy=sy-cy,t=(Math.atan2(dy,dx)+Math.PI/2)/(2*Math.PI),c=6/3.5;
+    const sg=Math.log(Math.max(Math.hypot(dx,dy),1e-6)/SP_R0())/Math.log(SP_G);   // row + turns, as one number
+    const n=Math.floor(sg-t-c);
+    return [3.5*W*(t+n), H*(sg-t-n-c)];
+  }
+  const dx=sx-cx,dy=sy-cy,th=Math.atan2(dy,dx)+Math.PI/2;
+  return [th/(2*Math.PI)*12*W, Math.hypot(dx,dy)-RING_IN()];
+}
+// any lattice triangle -> its single copy in the ring (periods: (12,0) and (4,-1))
+function canonTri(t){const qc=(((t.q+4*t.r+6)%12)+12)%12-6; return triDesc(qc,0,t.up);}
+function hlList(){   // in the spiral, every copy of a highlighted triangle lights up
+  const list=ring?canon(cur.tris):cur.tris;
+  if(!spiral) return list;
+  const wm=new Map(list.map(o=>[o.t.q+','+o.t.up,o.w])), out=[];
+  for(let q=SP_QMIN;q<=spiralQMax();q++) for(const up of [true,false]){
+    const w=wm.get((((q+6)%12+12)%12-6)+','+up); if(w) out.push({t:triDesc(q,0,up),w});
+  }
+  return out;
+}
+// Spiral key labels: pick the innermost copy of the chord's triangle that is on screen and big enough to hold the label
+function triGeom(q,up){
+  const t=triDesc(q,0,up), [A,B,C]=t.nodes.map(([a,b])=>[px(a,b),py(a,b)]);
+  const area=Math.abs((B[0]-A[0])*(C[1]-A[1])-(C[0]-A[0])*(B[1]-A[1]))/2;
+  const per=Math.hypot(A[0]-B[0],A[1]-B[1])+Math.hypot(B[0]-C[0],B[1]-C[1])+Math.hypot(C[0]-A[0],C[1]-A[1]);
+  return {t,cx:(A[0]+B[0]+C[0])/3,cy:(A[1]+B[1]+C[1])/3,ri:2*area/per};   // ri = inscribed-circle radius
+}
+// The spiral's triangles have curved edges, so a straight-line centroid can land outside them. Use the lattice
+// centroid pushed through the warp (always inside), and size the label from the local stretch of the warp.
+function triGeom2(q,up){
+  const t=triDesc(q,0,up), n=t.nodes;
+  const qc=(n[0][0]+n[1][0]+n[2][0])/3, rc=(n[0][1]+n[1][1]+n[2][1])/3, x0=px(qc,rc), y0=py(qc,rc);
+  const sA=Math.hypot(px(qc+0.1,rc)-x0,py(qc+0.1,rc)-y0)/(0.1*W);            // screen px per lattice px, along the row
+  const sB=Math.hypot(px(qc-0.05,rc+0.1)-x0,py(qc-0.05,rc+0.1)-y0)/(0.1*H);   // ... across it
+  return {t,cx:x0,cy:y0,ri:0.2887*W*Math.min(sA,sB)};                         // inscribed-circle radius on screen
+}
+function spiralLabelSpot(c){
+  let best=null;
+  for(let q=c.q-36;q<=c.q+36;q+=12){
+    if(q<SP_QMIN||q>spiralQMax()) continue;
+    const g=triGeom2(q,c.up);
+    if(g.cx<0||g.cx>vw||g.cy<0||g.cy>vh) continue;
+    if(!best||(best.ri<10&&g.ri>best.ri)) best=g;
+    if(best.ri>=10) break;
+  }
+  return best;
+}
+function canon(tris){
+  const m=new Map();
+  for(const {t,w} of tris){const c=canonTri(t),k=c.q+','+c.up,e=m.get(k)||{t:c,w:0}; e.w=Math.min(1,e.w+w); m.set(k,e);}
+  return [...m.values()];
+}
 const S=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};   // smoothstep
 
 function resize(){
   dpr=devicePixelRatio||1; vw=innerWidth; vh=innerHeight;
   cv.width=vw*dpr; cv.height=vh*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
-  W=Math.max(64,Math.min(112,vw/8.5)); H=W*Math.sqrt(3)/2; cx=vw/2; cy=vh/2+10; draw();
+  layout(); draw();
 }
 function theme(){
   const t=document.documentElement.dataset.theme;
@@ -57,16 +153,18 @@ function triDesc(q,r,up){
   return {q,r,up,nodes:up?[[q,r],[q+1,r],[q,r+1]]:[[q+1,r],[q,r+1],[q+1,r+1]]};
 }
 function field(x,y){
-  const X=x-cx,Y=y-cy,r=-Y/H,q=(X-r*W/2)/W;
+  const [X,Yu]=toPlane(x,y),r=Yu/H,q=(X-r*W/2)/W;
   const fq=Math.floor(q),fr=Math.floor(r),a=q-fq,b=r-fr,up=a+b<1;
   const main=triDesc(fq,fr,up);
   // distance to an edge = barycentric coordinate of the opposite corner * H
   const edges=up?[[a,fq-1,fr,false],[b,fq,fr-1,false],[1-a-b,fq,fr,false]]
                 :[[1-b,fq,fr+1,true],[1-a,fq+1,fr,true],[a+b-1,fq,fr,true]];
   const Bz=W*0.14, tris=[{t:main,w:1}];
+  // Never fade between a major and minor chord with the same root (E vs E♭ would clash); fade everywhere else
+  const rootOf=t=>t.up?pc(t.q,t.r):(pc(t.q,t.r)+4)%12;
   for(const [lam,nq,nr,nup] of edges){
     const d=lam*H;
-    if(d<Bz){const v=0.5*S(1-d/Bz); if(v>0){tris.push({t:triDesc(nq,nr,nup),w:v}); tris[0].w-=v;}}
+    if(d<Bz){const nb=triDesc(nq,nr,nup); if(rootOf(main)===rootOf(nb)) continue; const v=0.5*S(1-d/Bz); if(v>0){tris.push({t:nb,w:v}); tris[0].w-=v;}}
   }
   const m=new Map();
   for(const {t,w} of tris) for(const [nq,nr] of t.nodes){
@@ -74,7 +172,7 @@ function field(x,y){
   }
   let best='',bd=1e9;
   for(const [nq,nr] of main.nodes){
-    const d=Math.hypot(x-px(nq,nr),y-py(nq,nr)); if(d<bd){bd=d;best=nq+','+nr;}
+    const d=Math.hypot(X-(nq*W+nr*W/2),Yu-nr*H); if(d<bd){bd=d;best=nq+','+nr;}
   }
   const f=1-S((bd-W*0.17)/(W*0.17));          // 1 right at a node, 0 beyond ~0.34 W
   const nodes=[...m.values()];
@@ -87,7 +185,7 @@ let ac=null,master=null; const voices=new Map();
 function ensureAudio(){
   if(!ac){
     ac=new (window.AudioContext||window.webkitAudioContext)();
-    master=ac.createGain(); master.gain.value=0.8;
+    master=ac.createGain(); master.gain.value=0.8*WAVE_GAIN[WAVE];
     const comp=ac.createDynamicsCompressor();
     master.connect(comp); comp.connect(ac.destination);
   }
@@ -97,6 +195,8 @@ function ensureAudio(){
    The octave set and weights are chosen so the weighted mean pitch of the three waves (the tonal centre of
    gravity, measured in log-frequency) is exactly CENTER for every note: low notes get upper octaves added,
    high notes get lower octaves added. SPREAD keeps all three waves audible. */
+let WAVE='sawtooth';
+const WAVE_GAIN={sine:1,triangle:1,sawtooth:0.55,square:0.5};   // rough loudness matching between waveforms
 const CENTER=66, SPREAD=0.12, DETUNE_CENTS=5;   // octave layers are detuned -5 / 0 / +5 cents (low / mid / high)
 function timbre(m){
   const x=(CENTER-m)/12, k=Math.round(x), d=x-k;               // d in [-0.5, 0.5]
@@ -108,7 +208,7 @@ function startVoice(m,level){
   const g=ac.createGain(),lv=ac.createGain(); lv.gain.value=level;
   const oscs=timbre(m).map(([pm,w],i)=>{
     const o=ac.createOscillator(),ow=ac.createGain();
-    o.type='triangle'; o.frequency.value=440*Math.pow(2,(pm-69)/12); o.detune.value=(i-1)*DETUNE_CENTS; ow.gain.value=w;
+    o.type=WAVE; o.frequency.value=440*Math.pow(2,(pm-69)/12); o.detune.value=(i-1)*DETUNE_CENTS; ow.gain.value=w;
     o.connect(ow); ow.connect(g); o.start(t); return o;
   });
   g.connect(lv); lv.connect(master);
@@ -124,7 +224,7 @@ function stopVoice(m){
 function setNotes(h){
   if(!ac) return;
   const want=new Map();
-  if(h) for(const n of h.nodes) if(n.L>0.004) want.set(midi(n.q,n.r),Math.sqrt(n.L));   // equal-power levels
+  if(h){const acc=new Map(); for(const n of h.nodes){const k=midi(n.q,n.r); acc.set(k,(acc.get(k)||0)+n.L);} for(const [k,L] of acc) if(L>0.004) want.set(k,Math.sqrt(Math.min(1,L)));}   // equal-power levels
   for(const m of [...voices.keys()]) if(!want.has(m)) stopVoice(m);
   for(const [m,v] of want){
     if(voices.has(m)) voices.get(m).lv.gain.setTargetAtTime(v,ac.currentTime,0.02); else startVoice(m,v);
@@ -169,6 +269,7 @@ function refresh(){
 function apply(h){mh=h; refresh();}
 addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.code==='Space'){e.preventDefault(); if(!e.repeat){const L=['net','circle','spiral']; setLayout(L[(L.indexOf(modeName)+1)%3]);} return;}
   if(!KEYTRI.has(e.code)) return;
   e.preventDefault();
   if(e.key.length===1&&!e.shiftKey&&!layoutMap&&learned[e.code]!==e.key.toUpperCase()){learned[e.code]=e.key.toUpperCase(); schedule();}
@@ -194,25 +295,35 @@ function triColor(a,b,c){   // average of the corner key colors, darkened
   return `rgb(${[0,1,2].map(i=>Math.round((k[0][i]+k[1][i]+k[2][i])/3*f)).join(' ')})`;
 }
 function schedule(){if(!raf) raf=requestAnimationFrame(()=>{raf=0;draw();});}
-function tri(a,b,c){ctx.beginPath();ctx.moveTo(px(...a),py(...a));ctx.lineTo(px(...b),py(...b));ctx.lineTo(px(...c),py(...c));ctx.closePath();}
+function tri(a,b,c){
+  // In the circle and spiral, edges are drawn as curves (sampled through the warp) instead of straight chords,
+  // so triangles in neighbouring turns share exactly the same boundary and can't overlap.
+  const N=ring?(spiral?12:6):1; let p=a;
+  ctx.beginPath(); ctx.moveTo(px(...a),py(...a));
+  for(const e of [b,c,a]){
+    for(let k=1;k<=N;k++){const u=k/N,q=p[0]+(e[0]-p[0])*u,r=p[1]+(e[1]-p[1])*u; ctx.lineTo(px(q,r),py(q,r));}
+    p=e;
+  }
+  ctx.closePath();
+}
 
 function draw(){
   theme();
   const line=getComputedStyle(document.documentElement).getPropertyValue('--line').trim();
   ctx.clearRect(0,0,vw,vh);
-  const rMax=Math.ceil(vh/2/H)+1, R=W*0.2;
-  const lev=new Map(); if(cur) for(const n of cur.nodes) lev.set(midi(n.q,n.r),n.L);
-  const qr=r=>[Math.floor((-vw/2-r*W/2)/W)-1,Math.ceil((vw/2-r*W/2)/W)+1];
+  const rMax=Math.ceil(vh/2/H)+1, R0=W*0.2;
+  const lev=new Map(); if(cur) for(const n of cur.nodes){const k=midi(n.q,n.r); lev.set(k,Math.min(1,(lev.get(k)||0)+n.L));}
+  const qr=r=>ring?[spiral?SP_QMIN:-6,spiral?spiralQMax():5]:[Math.floor((-vw/2-r*W/2)/W)-1,Math.ceil((vw/2-r*W/2)/W)+1];
 
   ctx.lineWidth=1.5; ctx.strokeStyle=line;
   for(let r=-rMax;r<=rMax;r++){
     const [q0,q1]=qr(r);
     for(let q=q0;q<=q1;q++){
-      tri([q,r],[q+1,r],[q,r+1]); ctx.fillStyle=triColor(pc(q,r),pc(q+1,r),pc(q,r+1)); ctx.fill(); ctx.stroke();
+      if(ring&&r!==0) continue; tri([q,r],[q+1,r],[q,r+1]); ctx.fillStyle=triColor(pc(q,r),pc(q+1,r),pc(q,r+1)); ctx.fill(); ctx.stroke();
       tri([q+1,r],[q,r+1],[q+1,r+1]); ctx.fillStyle=triColor(pc(q+1,r),pc(q,r+1),pc(q+1,r+1)); ctx.fill(); ctx.stroke();
     }
   }
-  if(cur) for(const {t,w} of cur.tris){
+  if(cur) for(const {t,w} of hlList()){
     if(w<0.003) continue;
     tri(...t.nodes); ctx.fillStyle=act(0.4*w); ctx.fill();
     ctx.strokeStyle=act(w); ctx.lineWidth=3; ctx.stroke();
@@ -220,19 +331,29 @@ function draw(){
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.font=`400 ${Math.round(W*0.15)}px 'Bricolage Grotesque',system-ui,sans-serif`;
   ctx.fillStyle='rgba(255,255,255,0.26)'; ctx.textBaseline='alphabetic';
-  for(const [code,t] of KEYTRI){
+  const comb=new Map();
+  for(const [code,t0] of KEYTRI){ const c=canonTri(t0), k=c.q+','+c.up; if(!comb.has(k)) comb.set(k,{t:ring?c:t0,l:keyLabel(code)}); }   // one label per chord
+  for(const {t,l} of comb.values()){
+    if(spiral){
+      const g=spiralLabelSpot(t); if(!g) continue;
+      ctx.font=`400 ${Math.round(Math.min(W*0.15,g.ri*1.3))}px 'Bricolage Grotesque',system-ui,sans-serif`;
+      const mm=ctx.measureText(l);
+      ctx.fillText(l,g.cx,g.cy+(mm.actualBoundingBoxAscent-mm.actualBoundingBoxDescent)/2); continue;
+    }
     let sx=0,sy=0; for(const [nq,nr] of t.nodes){sx+=px(nq,nr);sy+=py(nq,nr);}
-    const lbl=keyLabel(code), m=ctx.measureText(lbl);
+    const lbl=l, m=ctx.measureText(lbl);
     // x: triangle centre. y: middle of the triangle strip, so every label in a row sits on one line
-    ctx.fillText(lbl,sx/3,py(0,t.r)-H/2+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
+    ctx.fillText(lbl,sx/3,(ring?sy/3:py(0,t.r)-H/2)+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
   }
   ctx.textBaseline='middle';
   ctx.font=`600 ${Math.round(W*0.19)}px 'Bricolage Grotesque',system-ui,sans-serif`;
   for(let r=-rMax;r<=rMax;r++){
     const [q0,q1]=qr(r);
     for(let q=q0;q<=q1;q++){
-      const p=pc(q,r),x=px(q,r),y=py(q,r);
+      if(ring&&(r<0||r>1)) continue; const p=pc(q,r),x=px(q,r),y=py(q,r), R=spiral?Math.max(11,SP_K*SP_R0()*1.15):R0;
+      if(spiral) ctx.font=`600 ${Math.round(R*0.95)}px 'Bricolage Grotesque',system-ui,sans-serif`;
       if(x<-W||x>vw+W||y<-W||y>vh+W) continue;
+      if(spiral&&Math.hypot(x-cx,y-cy)<SP_R0()*0.95) continue;   // no note circles in the tiny innermost turn
       const wm=lev.get(midi(q,r))||0, isC=p===0, blk=BLACK.has(p);
       if(wm>0.003){ctx.beginPath();ctx.arc(x,y,R*1.7,0,7);ctx.fillStyle=act(0.4*wm);ctx.fill();}
       ctx.beginPath();ctx.arc(x,y,R*(1+0.12*wm),0,7);
@@ -245,6 +366,17 @@ function draw(){
     }
   }
 }
+function setLayout(m){
+  modeName=m; ring=m!=='net'; spiral=m==='spiral'; layout(); refresh(); draw();
+  document.querySelectorAll('#mode button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===m)));
+}
+document.querySelectorAll('#mode button').forEach(b=>b.addEventListener('click',()=>{setLayout(b.dataset.m); b.blur();}));
+document.querySelectorAll('#wave button').forEach(b=>b.addEventListener('click',()=>{
+  WAVE=b.dataset.w; if(master) master.gain.value=0.8*WAVE_GAIN[WAVE];
+  voices.forEach(v=>v.oscs.forEach(o=>{o.type=WAVE;}));   // sounding notes change too
+  document.querySelectorAll('#wave button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  b.blur();
+}));
 addEventListener('resize',resize);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(draw);
 resize();
