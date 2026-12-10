@@ -76,7 +76,7 @@
     #controls-scroll::-webkit-scrollbar-track { background:var(--surface); border-left:1px solid var(--border); }
     #controls-scroll::-webkit-scrollbar-thumb { background:var(--border); }
     #controls-scroll::-webkit-scrollbar-thumb:hover { background:var(--muted); }
-    #controls { display:grid; grid-template-columns:repeat(auto-fill, 101px); align-content:start; gap:19px; padding:20px; box-sizing:border-box; }
+    #controls { display:grid; grid-template-columns:repeat(auto-fill, 101px); align-content:start; gap:19px; padding:20px 19px 20px 20px; box-sizing:border-box; }
     #analysis-panel { position:relative; flex:none; height:var(--analysis-height, 160px); display:flex; border-top:1px solid var(--border); background:var(--analysis); }
     #poly-count { flex:none; min-height:20px; line-height:20px; padding:0 20px; border-top:1px solid var(--border); background:var(--analysis); color:var(--muted); font:11px/20px ui-monospace, monospace; }
     #poly-count[hidden] { display:none; }
@@ -88,12 +88,12 @@
     #analysis-toggles input { margin:0; accent-color:var(--accent); }
     #analysis-toggles select { width:100%; padding:4px 6px; font-size:11px; }
     #analysis-toggles select[hidden] { display:none; }
-    #audio-input-bar { flex:none; min-height:80px; padding:20px; display:flex; flex-wrap:wrap; align-items:center; gap:20px; border-bottom:1px solid var(--border); background:var(--panel); box-sizing:border-box; }
+    #audio-input-bar { flex:none; min-height:80px; padding:20px 19px 20px 20px; display:flex; flex-wrap:wrap; align-items:center; gap:20px; border-bottom:1px solid var(--border); background:var(--panel); box-sizing:border-box; }
     #audio-input-bar[hidden] { display:none; }
     #audio-input-bar label { color:var(--muted); font-size:12px; }
     #audio-input-bar select { flex:1; min-width:100px; height:40px; box-sizing:border-box; }
     #audio-input-toggle { height:40px; box-sizing:border-box; }
-    #transport-bar { flex:none; min-height:80px; padding:20px; display:flex; flex-wrap:wrap; align-items:center; gap:20px; border-bottom:1px solid var(--border); background:var(--panel); box-sizing:border-box; }
+    #transport-bar { flex:none; min-height:80px; padding:20px 19px 20px 20px; display:flex; flex-wrap:wrap; align-items:center; gap:20px; border-bottom:1px solid var(--border); background:var(--panel); box-sizing:border-box; }
     #transport-bar[hidden] { display:none; }
     #transport-bar label { color:var(--muted); font-size:12px; }
     #transport-toggle, #transport-bpm, #transport-loop, #transport-position, #transport-metronome { box-sizing:border-box; flex:none; }
@@ -113,10 +113,14 @@
     .empty { color:var(--muted); margin:8px 0; }
     #controls .empty { grid-column:1 / -1; }
     .control-group { grid-column:1 / -1; justify-self:start; width:calc(min(var(--group-cols, 1), var(--max-group-cols, 99)) * 120px + 21px); max-width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--border); border-radius:0; background:var(--surface); padding:0 19px 19px; }
+    /* A spanning grid area is only as wide as the auto-fill tracks, so a
+       percentage max-width would cap top-level groups narrower than the panel. */
+    #controls > .control-group { max-width:none; }
     .control-group h3 { height:39px; line-height:39px; margin:0; padding:0; color:var(--muted); font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
-    .control-group-grid { display:grid; grid-template-columns:repeat(auto-fit, 101px); gap:19px; }
-    .control { width:101px; height:41px; min-width:0; padding:0; box-sizing:border-box; }
-    .control .numbox { width:101px; height:41px; box-sizing:border-box; }
+    .control-group-grid { display:flex; flex-wrap:wrap; gap:19px; }
+    .control-group-grid > .control-group { flex:none; }
+    .control { flex:1 1 0px; width:101px; max-width:101px; height:41px; min-width:81px; padding:0; box-sizing:border-box; }
+    .control .numbox { width:100%; min-width:0; height:41px; box-sizing:border-box; }
     input[type=range] { width:100%; accent-color:var(--accent); }
     #error, #warning { display:none; margin:0; padding:20px; font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; }
     #error { background:var(--danger-bg); color:var(--danger); border-top:1px solid var(--danger-border); }
@@ -575,12 +579,17 @@
     };
     makeResizeHandle(operatorResize, 126,
       () => document.querySelector('#operator-sidebar').getBoundingClientRect().width,
-      width => main.style.setProperty('--operator-width', `${width}px`),
+      width => main.style.setProperty('--operator-width', `${Math.round(width)}px`),
       () => main.clientWidth - editorPanel.getBoundingClientRect().width - 280 - 12);
     makeResizeHandle(playerResize, 320,
       () => editorPanel.getBoundingClientRect().width,
-      width => main.style.setProperty('--editor-width', `${width}px`),
+      width => main.style.setProperty('--editor-width', `${Math.round(width)}px`),
       () => main.clientWidth - document.querySelector('#operator-sidebar').getBoundingClientRect().width - 280 - 12);
+    // Snap the editor column to a whole pixel so the player panel width stays
+    // integral; fractional widths make numboxes wrap a fraction early.
+    if (window.matchMedia('(min-width: 721px)').matches) {
+      main.style.setProperty('--editor-width', `${Math.round(editorPanel.getBoundingClientRect().width)}px`);
+    }
     const operatorDefinitionsReady = loadOperatorDefinitions();
 
     const python = new PythonPatchRunner();
@@ -888,7 +897,8 @@
       updateMaxGroupCols();
     };
     const updateMaxGroupCols = () => {
-      controls.style.setProperty('--max-group-cols', Math.max(1, Math.floor((controlsScroll.clientWidth - 61) / 120)));
+      // 39px of #controls padding + 21px of group border/padding overhead per group.
+      controls.style.setProperty('--max-group-cols', Math.max(1, Math.floor((controlsScroll.clientWidth - 60) / 120)));
       const available = controlsScroll.offsetHeight + analysisPanel.offsetHeight;
       const snappedControls = Math.max(0, Math.floor((available - 160) / 20) * 20);
       const nextHeight = available - snappedControls;
