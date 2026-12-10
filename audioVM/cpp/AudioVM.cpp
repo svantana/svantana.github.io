@@ -15,6 +15,7 @@
 #include "ops/Envs.h"
 #include "ops/Oscs.h"
 #include "ops/Filters.h"
+#include "ops/FilterSpecial.h"
 #include "ops/Delay.h"
 #include "ops/Shapers.h"
 #include "ops/Special.h"
