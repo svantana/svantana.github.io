@@ -167,7 +167,8 @@ int addOperatorGraph(AudioVM::Processor& processor, const OperatorDefinition& de
         inputs[0] = processor.addConstant(0.75f);
     }
     if (definition.name == "filterLP" || definition.name == "filterBP" ||
-        definition.name == "filterHP" || definition.name == "filterSatLP") {
+        definition.name == "filterHP" || definition.name == "filterSatLP" ||
+        definition.name == "filterLadder") {
         inputs[1] = processor.addConstant(1000.f);
     }
     if (definition.name == "floor" || definition.name == "round" || definition.name == "ceil") {

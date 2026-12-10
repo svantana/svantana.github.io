@@ -103,6 +103,7 @@ Processor::Processor()
     registerType("filterLP", make<FilterLP>(), "Applies a resonant low-pass filter to a full-rate signal.");
     registerType("filterBP", make<FilterBP>(), "Applies a resonant band-pass filter to a full-rate signal.");
     registerType("filterHP", make<FilterHP>(), "Applies a resonant high-pass filter to a full-rate signal.");
+    registerType("filterLadder", make<Ladder4>(), "Applies a Moog-style 4-pole ladder low-pass filter to a full-rate signal.");
     registerType("bodeShift", make<BodeShift>(), "Shifts a full-rate signal's frequency by the specified number of Hz.");
     registerType("smoother", make<Smoother>(), "Applies a first order smoothing to a control signal.");
     registerType("envADSR", make<EnvADSR>(), "Generates an attack, decay, sustain, and release envelope.");

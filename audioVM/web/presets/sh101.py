@@ -13,7 +13,9 @@ pLfoDepth = vm.control("MODULATOR.DEPTH", 0.2)
 
 # VCO
 pRange = vm.control("VCO.RANGE", 0, range=[-1, 2]).round()  # 16' 8' 4' 2'
-pWidth = vm.control("VCO.PULSE WIDTH", 0.5, range=[0.5, 0.9])
+pWidth = vm.control("VCO.PULSE WIDTH", 0.5, range=[0.1, 0.5])
+pSubOct = vm.control("VCO.SUB OCT", -1, range=[-2,-1]).round()
+pSubWidth = vm.control("VCO.SUB WIDTH", 0.5, range=[0.1, 0.5])
 
 # SOURCE MIXER
 pPulse = vm.control("SOURCE MIXER.PULSE", 1)
@@ -58,15 +60,14 @@ width = vm.min(0.95, vm.max(0.05, pWidth + lfo * (toPwm * pLfoDepth * 0.2)))
 # ratio of the two mixer sliders sets the blend and their sum sets the level.
 level = pPulse + pSaw
 vco = vm.op("oscAnalog", {"note": pitch, "color": 0.5, "pulse amount": pPulse / vm.max(level, 1e-6), "pulse width": width, "gain": level})
-sub = vm.op("oscAnalog", {"note": pitch - 12, "color": 0.5, "pulse amount": 1, "pulse width": 0.5, "gain": pSub})
+sub = vm.op("oscAnalog", {"note": pitch + 12 * pSubOct, "color": 0.5, "pulse amount": 1, "pulse width": pSubWidth, "gain": pSub})
 mix = vco + sub + vm.op("oscNoise") * pNoise
 
 env = vm.op("envADSR", {"gate": midi.gate, "a": pA, "d": pD, "s": pS, "r": pR})
 
-# 24 dB/oct: two 12 dB/oct stages, the resonance concentrated in the first.
-cutOct = (10 * pCutoff + 6 * pEnvAmt * env + pKey * (note - 60) / 12 + lfo * (toVcf * pLfoDepth * 3))
+# 24 dB/oct: a single 4-pole ladder filter.
+cutOct = 10 * (pCutoff + pEnvAmt * env + pKey * (note - 60) / 48 + lfo * (toVcf * pLfoDepth))
 cutoffHz = 20 * 2 ** cutOct
-vcf = vm.op("filterLP", {"frequency": cutoffHz, "Q": 0.7 + 4 * pReso})(mix)
-vcf = vm.op("filterLP", {"frequency": cutoffHz, "Q": 0.7})(vcf)
+vcf = vm.op("filterLadder", {"frequency": cutoffHz, "resonance": pReso})(mix)
 
 vm.op("audioOut", vcf * (env * pVolume * 0.3))

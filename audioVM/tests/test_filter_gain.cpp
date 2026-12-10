@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 #include "../cpp/ops/Filters.h"
+#include "../cpp/ops/FilterSpecial.h"
 
 template <typename Filter>
 bool checkGain(const char* name) {
@@ -119,7 +120,76 @@ bool checkSweepTail() {
     return true;
 }
 
+bool checkLadder() {
+    constexpr int blockSize = 32;
+    constexpr float sampleRate = 44100.f;
+    constexpr double pi = 3.14159265358979323846;
+    // Returns the RMS gain over the last third of the run, or -1 if the
+    // output was ever non-finite.
+    auto measure = [&](float cutoff, float resonance, float sineFrequency,
+                       float amplitude, bool noise = false) {
+        Ladder4 filter;
+        filter.mSamplerate = sampleRate;
+        filter.mBlockSize = blockSize;
+        float input[blockSize], output[blockSize], reset = 0;
+        AudioVM::Buffer in[] = {input, &cutoff, &resonance, &reset};
+        AudioVM::Buffer out[] = {output};
+        double inputEnergy = 0, outputEnergy = 0;
+        unsigned int rng = 22222;
+        for (int block = 0; block < 3000; ++block) {
+            for (int n = 0; n < blockSize; ++n) {
+                if (noise) {
+                    rng = rng * 1664525u + 1013904223u;
+                    input[n] = amplitude * (2.f * ((rng >> 8) & 0xffffff) / 0xffffff - 1.f);
+                } else {
+                    input[n] = amplitude * std::sin(2 * pi * sineFrequency *
+                        (block * blockSize + n) / sampleRate);
+                }
+            }
+            filter.process(in, out, blockSize);
+            if (block >= 2000) {
+                for (int n = 0; n < blockSize; ++n) {
+                    if (!std::isfinite(output[n])) return -1.;
+                    inputEnergy += input[n] * input[n];
+                    outputEnergy += output[n] * output[n];
+                }
+            }
+        }
+        return std::sqrt(outputEnergy / inputEnergy);
+    };
+
+    // Well below the cutoff, a small signal passes at approximately unity
+    // gain. (Large signals are compressed by the ladder's saturation stage.)
+    double passband = measure(1000.f, 0.f, 100.f, .1f);
+    if (std::abs(passband - 1) > .03) {
+        std::fprintf(stderr, "ladder passband gain: measured %.6f\n", passband);
+        return false;
+    }
+    // Resonance emphasizes frequencies near the cutoff.
+    double atCutoff = measure(1000.f, 0.f, 1000.f, .5f);
+    double resonant = measure(1000.f, .8f, 1000.f, .5f);
+    if (!(resonant > 2 * atCutoff)) {
+        std::fprintf(stderr, "ladder resonance at cutoff: %.6f vs %.6f without\n",
+                     resonant, atCutoff);
+        return false;
+    }
+    // Four poles strongly attenuate well above the cutoff.
+    double stopband = measure(100.f, 0.f, 10000.f, .1f);
+    if (!(stopband >= 0 && stopband < .001)) {
+        std::fprintf(stderr, "ladder stopband gain: measured %.6f\n", stopband);
+        return false;
+    }
+    // Full resonance driven by noise stays finite and bounded.
+    double noiseGain = measure(1000.f, 1.f, 0.f, 1.f, true);
+    if (!(noiseGain >= 0 && noiseGain < 2)) {
+        std::fprintf(stderr, "ladder noise gain at full resonance: measured %.6f\n", noiseGain);
+        return false;
+    }
+    return true;
+}
+
 int main() {
     return checkGain<FilterLP>("filterLP") && checkGain<FilterBP>("filterBP") &&
-           checkGain<FilterHP>("filterHP") && checkCompensation() && checkSweepTail() ? 0 : 1;
+           checkGain<FilterHP>("filterHP") && checkCompensation() && checkSweepTail() &&
+           checkLadder() ? 0 : 1;
 }

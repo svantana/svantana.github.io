@@ -187,7 +187,7 @@ int main() {
         std::cerr << "stereo width control did not modulate the output\n";
         return 1;
     }
-    for (const std::string& filterType : {"filterLP", "filterBP", "filterHP"}) {
+    for (const std::string& filterType : {"filterLP", "filterBP", "filterHP", "filterLadder"}) {
         AudioVM::Processor stereoFilter;
         stereoFilter.setup(44100.f, 0, 4, 32);
         stereoFilter.registerType("channelSources", [] { return std::make_unique<ChannelSources>(); }, "test");

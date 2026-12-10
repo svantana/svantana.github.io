@@ -133,8 +133,11 @@ Indexing creates a `channel` operator; the equivalent explicit form is
 `vm.op("channel", {"input": pair, "index": 0})`.
 The inputs to `channels` must be consecutive and mono. A channel index must
 be within the input's resolved channel count. These operators provide routing;
-The `filterLP`, `filterBP`, and `filterHP` operators preserve one or two input
-channels with independent filter state.
+The `filterLP`, `filterBP`, `filterHP`, and `filterLadder` operators preserve
+one or two input channels with independent filter state. `filterLadder` is a
+Moog-style 4-pole low-pass filter; unlike the resonant filters above, its
+`resonance` input is normalized: 0 is no resonance and 1 is the onset of
+self-oscillation.
 For these filters, `Q` sets approximately the linear gain at the
 specified frequency when it is low relative to the sample rate: 1 means
 unity gain, 0.5 approximately -6 dB, and 2 approximately +6 dB. Values at

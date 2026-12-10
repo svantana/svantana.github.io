@@ -29,7 +29,8 @@ bool checkFilterDefinition(const picojson::object& definition, const std::string
         return true;
     };
 
-    std::map<std::string, int> inputs = {{"input", 1}, {"frequency", 0}, {"Q", 0}, {"reset", 0}};
+    std::map<std::string, int> inputs = {{"input", 1}, {"frequency", 0}, {"reset", 0}};
+    inputs.emplace(id == "filterLadder" ? "resonance" : "Q", 0);
     if (id == "filterBP") inputs.emplace("compensate", 0);
     return checkPorts("inputs", inputs) &&
            checkPorts("outputs", {{"output", 1}});
@@ -56,7 +57,7 @@ int main() {
         }
         definitions.emplace(definition.at("id").get<std::string>(), definition);
     }
-    for (const std::string& id : {"filterLP", "filterBP", "filterHP"}) {
+    for (const std::string& id : {"filterLP", "filterBP", "filterHP", "filterLadder"}) {
         const auto definition = definitions.find(id);
         if (definition == definitions.end()) {
             std::cerr << "missing " << id << " operator definition\n";
