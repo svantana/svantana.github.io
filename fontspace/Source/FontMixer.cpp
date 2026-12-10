@@ -93,6 +93,17 @@ void contourToGlyph(Utility::TTFCore::ContourData& contour, GlyphData& glyph)
     }
 }
 
+void scaleGlyphData(GlyphData& glyph, float scale) {
+    for (int s=0; s<glyph.subs.size(); s++) {
+        GlyphData::Sub& S = glyph.subs[s];
+        for (int i=0; i<S.points.size(); i++) {
+            S.points[i] *= scale;
+            S.cp0[i] *= scale;
+            S.cp1[i] *= scale;
+        }
+    }
+}
+
 inline void addPFToCoordVector(PF p, std::vector<float>& dst) {
     dst.push_back(p.x);
     dst.push_back(p.y);

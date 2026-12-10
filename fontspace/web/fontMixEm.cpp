@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdio.h>
+#include <algorithm>
 #include <vector>
 #include <emscripten/fetch.h>
 #include <emscripten.h>
@@ -21,31 +22,62 @@ void makeBezierData() {
         return;
     }
     gBezierData.clear();
+    int numChars = 0;
+    while (gString[numChars]!=0) { numChars++; }
+
+    // Contour every glyph of both fonts first, so that the bounds of what each font
+    // actually draws can be measured before anything is mixed.
+    std::vector<GlyphData> glyphsA(numChars), glyphsB(numChars);
+    PF aMin, aMax, bMin, bMax;
+    bool hasA=false, hasB=false;
+    for (int i=0; i<numChars; i++) {
+        Utility::TTFCore::ContourData contours;
+        Utility::TTFCore::CodePoint cp = Utility::TTFCore::CodePoint(gString[i]);
+        gFontPtrs[0]->GetGlyphContour(cp, contours);
+        contourToGlyph(contours, glyphsA[i]);
+        contours.clear();
+        gFontPtrs[1]->GetGlyphContour(cp, contours);
+        contourToGlyph(contours, glyphsB[i]);
+
+        if (glyphsA[i].subs.size()>0) {
+            glyphsA[i].box();
+            if (!hasA) { aMin = glyphsA[i].fMin; aMax = glyphsA[i].fMax; hasA = true; }
+            else { aMin = PFMin(aMin, glyphsA[i].fMin); aMax = PFMax(aMax, glyphsA[i].fMax); }
+        }
+        if (glyphsB[i].subs.size()>0) {
+            glyphsB[i].box();
+            if (!hasB) { bMin = glyphsB[i].fMin; bMax = glyphsB[i].fMax; hasB = true; }
+            else { bMin = PFMin(bMin, glyphsB[i].fMin); bMax = PFMax(bMax, glyphsB[i].fMax); }
+        }
+    }
+
+    // Normalize both renders to the same size, so that neither font dominates the mix.
+    const PF aSize = aMax-aMin, bSize = bMax-bMin;
+    const float aExtent = std::max(aSize.x, aSize.y), bExtent = std::max(bSize.x, bSize.y);
+    const float scaleA = (hasA && aExtent>0.f) ? 1.f/aExtent : 1.f;
+    const float scaleB = (hasB && bExtent>0.f) ? 1.f/bExtent : 1.f;
+
     Utility::TTFCore::vec2f offset(0.f,0.f);
-    int i=0;
     Utility::TTFCore::CodePoint currCP(0), prevCP(0);
-    while (gString[i]!=0) {
-        GlyphData glyphA, glyphB, glyphI;
+    for (int i=0; i<numChars; i++) {
+        GlyphData &glyphA = glyphsA[i], &glyphB = glyphsB[i], glyphI;
         GlyphPairMap glyphMap;
 
-        Utility::TTFCore::ContourData contours;
-        currCP = Utility::TTFCore::CodePoint(gString[i]);
-        gFontPtrs[0]->GetGlyphContour(currCP, contours);
-        contourToGlyph(contours, glyphA);
-        contours.clear();
-        gFontPtrs[1]->GetGlyphContour(currCP, contours);
-        contourToGlyph(contours, glyphB);
+        scaleGlyphData(glyphA, scaleA);
+        scaleGlyphData(glyphB, scaleB);
 
         mapGlyphDataPair(glyphA, glyphB , glyphMap);
         interpolateGlyphData(glyphA , glyphB, glyphMap, gMixCoef, glyphI);
+        currCP = Utility::TTFCore::CodePoint(gString[i]);
         if (i>0) {
             Utility::TTFCore::vec2f k0 = gFontPtrs[0]->GetKerning(prevCP, currCP);
             Utility::TTFCore::vec2f k1 = gFontPtrs[1]->GetKerning(prevCP, currCP);
+            k0 *= scaleA;
+            k1 *= scaleB;
             offset += (1-gMixCoef)*k0 + gMixCoef*k1;
         }
         addGlyphDataToCoordVector(glyphI, gBezierData, offset);
         prevCP = currCP;
-        i++;
     }
     //printf("Contoured %d glyphs.\n",i);
 }

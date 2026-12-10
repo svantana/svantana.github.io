@@ -119,6 +119,7 @@ extern float pfvArea(PFV& pfv);
 extern void interpolateGlyphData(GlyphData& A, GlyphData& B, GlyphPairMap& M, float ipCoef, GlyphData& C);
 extern void mapGlyphDataPair(GlyphData& A, GlyphData& B, GlyphPairMap& pairObj, float shapeFactor=0.f);
 extern void contourToGlyph(Utility::TTFCore::ContourData& contour, GlyphData& glyph);
+extern void scaleGlyphData(GlyphData& glyph, float scale);
 extern void addGlyphDataToCoordVector(GlyphData &G, std::vector<float>& dst, PF offset);
 
 #endif /* FontMixer_hpp */
