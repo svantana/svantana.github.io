@@ -3,7 +3,7 @@
 namespace Filter {
 
 // MARK: Ladder4
-class Ladder4 { // Moog-style 4-pole ladder filter
+class Ladder4 { // Moog-style 4-pole lowpass ladder filter
 public:
     static const int MaxNumChannels = 2, Order = 4;
     void reset();

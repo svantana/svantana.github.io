@@ -203,20 +203,20 @@ public:
     Port::Rate getPortRate(Port::Dir dir, int index) override {
         return (dir==Port::Out && index==Output) ? Port::Full : Port::Block;
     }
-    static float randSigned(unsigned int& seed) {
+    static float randSigned(int& seed) {
         seed = 1664525 * seed + 1013904223;
-        return 2.3283064365386963e-10f * static_cast<float>(static_cast<int32_t>(seed));
+        return 4.656612873077393e-10f * seed;
     }
     void process(Buffer *i, Buffer *o, int N) override {
-        float *dst = o[Output].data(); //, scale = i[Gain].value();
-        unsigned int seed = mSeed;
+        float *dst = o[Output].data(), scale = i[Gain].valueOrDefault(1.f);
+        int seed = mSeed;
         for (int n = 0; n < N; n++) {
-            dst[n] = randSigned(seed);
+            dst[n] = scale * randSigned(seed);
         }
         mSeed = seed;
     }
 private:
-    unsigned int mSeed = 0;
+    int mSeed = 0;
 };
 
 namespace Blit {
