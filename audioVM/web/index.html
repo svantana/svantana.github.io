@@ -702,7 +702,8 @@
       const range = node.range;
       const [min, max] = Array.isArray(range) && range.length === 2 &&
         range.every(Number.isFinite) && range[0] < range[1] ? range : [0, 1];
-      return [min, max, (max - min) / 10000];
+      const step = Number.isFinite(node.step) && node.step > 0 ? node.step : (max - min) / 10000;
+      return [min, max, step];
     };
     const createNumbox = ({ element, value, min, max, step, label, onInput }) => {
       const numbox = element ?? document.createElement('div');

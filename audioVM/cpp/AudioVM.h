@@ -26,7 +26,11 @@ public:
     // manual program construction
     void clearProgram();
     int addOperator(std::string operatorId, std::vector<int> inputs = {});
-    int addControl(std::string name, float value = 0.f);
+    // rangeMin/rangeMax/step mirror the control's optional "range"/"step"
+    // JSON properties; step 0 means no explicit step.  compileProgram()
+    // rejects a step that does not divide the range evenly.
+    int addControl(std::string name, float value = 0.f, float rangeMin = 0.f,
+                   float rangeMax = 1.f, float step = 0.f);
     int addConstant(float value);
     int addConstant(std::vector<float> values);
     bool compileProgram();

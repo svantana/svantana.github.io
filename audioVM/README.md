@@ -24,6 +24,19 @@ phase.write(phase + frequency * vm.timestep)
 
 It is independent of transport playback, tempo, and loop position.
 
+## Controls
+
+`vm.control(name, value, range=[min, max], step=...)` declares a
+user-adjustable parameter. `range` defaults to `[0, 1]`. The optional
+`step` is the UI step size for the control (the player otherwise derives
+one from the range); it must be positive and divide the range span
+evenly, which compilation checks in both the Python builder and the
+C++ loader:
+
+```python
+vm.control("unison", 4, range=[1, 9], step=2)
+```
+
 ## Combining patches
 
 A standalone patch can expose named `audioIn` and `audioOut` nodes. Include

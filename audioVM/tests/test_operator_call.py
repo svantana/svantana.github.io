@@ -133,6 +133,74 @@ class OperatorCallTests(unittest.TestCase):
                 with self.assertRaises((TypeError, ValueError)):
                     vm.control("gain", range=invalid_range)
 
+    def test_control_emits_its_step(self):
+        vm = VM()
+        control = vm.control("frequency", 440, range=[20, 20000], step=10)
+
+        self.assertEqual(control.step, 10)
+        program = json.loads(vm.get_json())
+        self.assertEqual(program["program"][0], {
+            "type": "control", "id": "frequency", "input": 440,
+            "range": [20, 20000], "step": 10,
+        })
+
+    def test_control_without_step_omits_it(self):
+        vm = VM()
+        control = vm.control("gain")
+
+        self.assertIsNone(control.step)
+        self.assertNotIn("step", json.loads(vm.get_json())["program"][0])
+
+    def test_control_accepts_steps_that_divide_the_range(self):
+        vm = VM()
+        # 0.9 / 0.3 is exactly 3 in decimal but not in binary floating point.
+        vm.control("a", range=[0.1, 1.0], step=0.3)
+        vm.control("b", range=[0, 1], step=0.1)
+        vm.control("c", range=[0, 10], step=10)
+
+    def test_control_rejects_steps_that_do_not_divide_the_range(self):
+        vm = VM()
+        for range_, step in (([0, 1], 0.3), ([0, 1], 2), ([0, 10], 3)):
+            with self.subTest(range=range_, step=step):
+                with self.assertRaisesRegex(ValueError, "does not divide range .* evenly"):
+                    vm.control("gain", range=range_, step=step)
+
+    def test_control_rejects_invalid_steps(self):
+        vm = VM()
+        for step in (0, -0.5, float("inf"), float("nan"), "0.5", True):
+            with self.subTest(step=step):
+                with self.assertRaises((TypeError, ValueError)):
+                    vm.control("gain", step=step)
+
+    def test_compile_rejects_a_step_changed_after_creation(self):
+        vm = VM()
+        control = vm.control("gain", range=[0, 1], step=0.25)
+        control.step = 0.3
+
+        with self.assertRaisesRegex(ValueError, "does not divide range .* evenly"):
+            vm.get_json()
+
+    def test_include_preserves_control_step(self):
+        import tempfile
+        vm = VM()
+        source = vm.op("oscAnalog", {"note": 60})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "child.py"
+            path.write_text(
+                "import audioVM\n"
+                "vm = audioVM.VM()\n"
+                "vm.control('gain', 0.5, range=[0, 10], step=2.5)\n"
+                "vm.op('audioOut', vm.op('audioIn'))\n",
+                encoding="utf-8",
+            )
+            vm.add(str(path), name="child", inputs={"input": source})
+
+        program = json.loads(vm.get_json())["program"]
+        control = next(op for op in program if op["type"] == "control")
+        self.assertEqual(control["id"], "child.gain")
+        self.assertEqual(control["range"], [0, 10])
+        self.assertEqual(control["step"], 2.5)
+
     def test_unused_comparison_warns_about_builtin_extrema(self):
         vm = VM()
         value = vm.control("value", 0)

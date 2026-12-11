@@ -419,13 +419,8 @@ class VM:
     def constant(self, value):
         return self.op("const", value)
 
-    def control(self, name, value=0, range=[0, 1]):
-        """Create a user-adjustable control with an inclusive UI range.
-
-        ``range`` must be a two-item list containing the minimum and maximum
-        finite values.  It defaults to the existing normalized ``[0, 1]``
-        range.
-        """
+    @staticmethod
+    def _validate_control_range(range):
         if (not isinstance(range, list) or len(range) != 2 or
                 not all(isinstance(bound, (int, float)) and
                         not isinstance(bound, bool) and math.isfinite(bound)
@@ -433,9 +428,48 @@ class VM:
             raise TypeError("control range must be a list of two finite numbers")
         if range[0] >= range[1]:
             raise ValueError("control range minimum must be less than its maximum")
+
+    @staticmethod
+    def _validate_control_step(range, step):
+        """Reject a step that is not a positive finite number evenly
+        dividing the range span."""
+        if step is None:
+            return
+        if (not isinstance(step, (int, float)) or isinstance(step, bool) or
+                not math.isfinite(step)):
+            raise TypeError("control step must be a finite number")
+        if step <= 0:
+            raise ValueError("control step must be positive")
+        quotient = (range[1] - range[0]) / step
+        steps = round(quotient)
+        if steps < 1 or not math.isclose(quotient, steps, rel_tol=1e-9, abs_tol=1e-12):
+            raise ValueError(
+                f"control step {step} does not divide range {list(range)} evenly")
+
+    def control(self, name, value=0, range=[0, 1], step=None):
+        """Create a user-adjustable control with an inclusive UI range.
+
+        ``range`` must be a two-item list containing the minimum and maximum
+        finite values.  It defaults to the existing normalized ``[0, 1]``
+        range.  ``step``, when given, is the UI step size; it must be a
+        positive finite number that divides the range span evenly.
+        """
+        self._validate_control_range(range)
+        self._validate_control_step(range, step)
         control = self.op("control", id=name, input=value)
         control.range = list(range)
+        control.step = step
         return control
+
+    def _check_control_steps(self):
+        """Re-validate control steps at compile (JSON emission) time, in
+        case a control's range or step was changed after creation."""
+        for op in self.program:
+            if op.type != "control" or getattr(op, "step", None) is None:
+                continue
+            range_values = getattr(op, "range", [0, 1])
+            self._validate_control_range(range_values)
+            self._validate_control_step(range_values, op.step)
 
     def value(self, initial=0, id=None):
         """Create a persistent scalar value.
@@ -659,6 +693,7 @@ class VM:
                 warnings.warn(message, RuntimeWarning, stacklevel=3)
     
     def get_json(self):
+        self._check_control_steps()
         self._warn_unused_operations()
         s = '{\n\t"version": 1,\n\t"polyphony":'+str(self.polyphony)
         for key, value in self.settings.items():
@@ -679,6 +714,8 @@ class VM:
                 s += ', "input": ' + i
             if hasattr(p, "range"):
                 s += ', "range": ' + json.dumps(p.range)
+            if getattr(p, "step", None) is not None:
+                s += ', "step": ' + json.dumps(p.step)
             for key, value in p.properties.items():
                 s += ', ' + json.dumps(key) + ': ' + json.dumps(value)
             s += '},\n'

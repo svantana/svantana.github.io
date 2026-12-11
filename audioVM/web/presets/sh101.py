@@ -6,15 +6,16 @@ midi = vm.midi()
 # Control ids mirror the front panel sections, left to right.
 # MODULATOR
 pLfoRate = vm.control("MODULATOR.RATE", 1, range=[0.1, 20])
-pLfoWave = vm.control("MODULATOR.WAVEFORM", 0).round()  # 0 triangle, 1 square
-pLfoMod = vm.control("MODULATOR.MOD", 2, range=[0, 2]).round()  # 0 VCO, 1 VCF, 2 PWM
-pLfoTrig = vm.control("MODULATOR.TRIG", 0).round()  # restart the LFO on every note-on
-pLfoDepth = vm.control("MODULATOR.DEPTH", 0.2)
+pLfoWave = vm.control("MODULATOR.WAVEFORM", 0, step=1) # 0 triangle, 1 square
+pLfoTrig = vm.control("MODULATOR.TRIG", 0, step=1)
+pModPitch = vm.control("MODULATOR.PITCH", 0, range=[0,12])
+pModPWM = vm.control("MODULATOR.PWM", 0)
+pModFilter = vm.control("MODULATOR.FILTER", 0)
 
 # VCO
 pRange = vm.control("VCO.RANGE", 0, range=[-1, 2]).round()  # 16' 8' 4' 2'
 pWidth = vm.control("VCO.PULSE WIDTH", 0.5, range=[0.1, 0.5])
-pSubOct = vm.control("VCO.SUB OCT", -1, range=[-2,-1]).round()
+pSubOct = vm.control("VCO.SUB OCT", -1, range=[-2,-1], step=1)
 pSubWidth = vm.control("VCO.SUB WIDTH", 0.5, range=[0.1, 0.5])
 
 # SOURCE MIXER
@@ -45,17 +46,15 @@ triangle = 1 - 4 * vm.max(phase - 0.5, 0.5 - phase)
 square = (phase < 0.5) * 2 - 1
 lfo = triangle * (1 - pLfoWave) + square * pLfoWave
 
-toVco, toVcf, toPwm = (pLfoMod == 0), (pLfoMod == 1), (pLfoMod == 2)
-
 # The SH-101 glides only between legato notes, so a new note after a
 # release jumps straight to its pitch.
 prevGate = vm.value(0)
 legato = midi.gate <= prevGate
 prevGate.write(midi.gate)
 note = vm.op("smoother", {"time": pPort * legato})(midi.note)
-pitch = note + 12 * pRange + lfo * (toVco * pLfoDepth * 2)
+pitch = note + 12 * pRange + lfo * pModPitch
 
-width = vm.min(0.95, vm.max(0.05, pWidth + lfo * (toPwm * pLfoDepth * 0.2)))
+width = vm.min(0.95, vm.max(0.05, pWidth + lfo * pModPWM))
 # One oscillator, as on the hardware: pulse amount morphs saw into pulse, so the
 # ratio of the two mixer sliders sets the blend and their sum sets the level.
 level = pPulse + pSaw
@@ -66,8 +65,8 @@ mix = vco + sub + vm.op("oscNoise") * pNoise
 env = vm.op("envADSR", {"gate": midi.gate, "a": pA, "d": pD, "s": pS, "r": pR})
 
 # 24 dB/oct: a single 4-pole ladder filter.
-cutOct = 10 * (pCutoff + pEnvAmt * env + pKey * (note - 60) / 48 + lfo * (toVcf * pLfoDepth))
-cutoffHz = 20 * 2 ** cutOct
+cutUnit = pCutoff + pEnvAmt * env + pKey * (note - 60) / 48 + lfo * pModFilter
+cutoffHz = 20 * 2e4 ** cutUnit
 vcf = vm.op("filterLadder", {"frequency": cutoffHz, "resonance": pReso})(mix)
 
 vm.op("audioOut", vcf * (env * pVolume * 0.3))

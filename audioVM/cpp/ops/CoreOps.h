@@ -281,6 +281,9 @@ struct Control : public BlockRateOp {
     }
     void process(Buffer *i, Buffer *o, int N) override { o[0].value() = mValue; }
     float mValue;
+    // UI metadata from the optional "range"/"step" JSON properties.
+    // mStep == 0 means no explicit step was given.
+    float mRangeMin = 0.f, mRangeMax = 1.f, mStep = 0.f;
     std::string mName;
 };
 struct ConstOp : public BlockRateOp {

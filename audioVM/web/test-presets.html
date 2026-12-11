@@ -122,6 +122,13 @@
         if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isFinite) || range[0] >= range[1]) {
           throw new Error('Invalid control range');
         }
+        if (entry.step !== undefined) {
+          const quotient = (range[1] - range[0]) / entry.step;
+          if (!Number.isFinite(entry.step) || entry.step <= 0 ||
+              Math.abs(quotient - Math.round(quotient)) > 1e-9 * Math.max(1, Math.abs(quotient))) {
+            throw new Error('Control step does not divide its range evenly');
+          }
+        }
         return range;
       });
       setCell(row, 1, ops);

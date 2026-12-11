@@ -34,6 +34,79 @@ AudioVM::Processor::OpCreator make() {
 
 } // namespace
 
+namespace {
+
+// A control step is valid when the range span is a whole number of steps.
+// The tolerance absorbs decimal literals parsed as binary floats (such as
+// 0.9 / 0.3); callers validating values already narrowed to float (as in
+// compileProgram) pass a looser tolerance than JSON-double validation.
+bool stepDividesRange(double rangeMin, double rangeMax, double step, double tolerance) {
+    const double quotient = (rangeMax - rangeMin) / step;
+    const double nearest = std::round(quotient);
+    return nearest >= 1.0 &&
+        std::fabs(quotient - nearest) <= tolerance * std::max(1.0, std::fabs(quotient));
+}
+
+void validateControlStep(const std::string& context, double rangeMin, double rangeMax,
+                         double step, double tolerance) {
+    if (!std::isfinite(step) || step <= 0.0 ||
+        !stepDividesRange(rangeMin, rangeMax, step, tolerance)) {
+        // Deliberately do not stream the doubles into the message: that
+        // would instantiate iostream's floating-point facet and pull in
+        // musl's float printf/strtod machinery (~130 KB of Wasm).
+        throw std::runtime_error(context + "control step does not divide its range evenly");
+    }
+}
+
+struct ControlRangeStep {
+    double rangeMin = 0.0, rangeMax = 1.0;
+    double step = 0.0; // 0 means no explicit step was given
+};
+
+bool fitsInFloat(double value) {
+    return std::isfinite(value) && std::fabs(value) <= std::numeric_limits<float>::max();
+}
+
+// Parses and validates a control node's optional "range" and "step"
+// properties.  A missing range defaults to [0, 1], matching audioVM.py.
+ControlRangeStep parseControlRangeStep(const picojson::object& object,
+                                       const std::string& context) {
+    ControlRangeStep result;
+    const auto rangeIt = object.find("range");
+    if (rangeIt != object.end()) {
+        const picojson::value& range = rangeIt->second;
+        if (!range.is<picojson::array>() || range.get<picojson::array>().size() != 2 ||
+            !range.get<picojson::array>()[0].is<double>() ||
+            !range.get<picojson::array>()[1].is<double>()) {
+            throw std::runtime_error(context +
+                "control range must be an array of two finite numbers");
+        }
+        result.rangeMin = range.get<picojson::array>()[0].get<double>();
+        result.rangeMax = range.get<picojson::array>()[1].get<double>();
+        if (!fitsInFloat(result.rangeMin) || !fitsInFloat(result.rangeMax)) {
+            throw std::runtime_error(context + "control range values must fit in a float");
+        }
+        if (result.rangeMin >= result.rangeMax) {
+            throw std::runtime_error(context +
+                "control range minimum must be less than its maximum");
+        }
+    }
+    const auto stepIt = object.find("step");
+    if (stepIt != object.end()) {
+        if (!stepIt->second.is<double>()) {
+            throw std::runtime_error(context + "control step must be a positive finite number");
+        }
+        result.step = stepIt->second.get<double>();
+        if (!fitsInFloat(result.step) || static_cast<float>(result.step) <= 0.f) {
+            throw std::runtime_error(context + "control step must be a positive finite number");
+        }
+        validateControlStep(context, result.rangeMin, result.rangeMax, result.step, 1e-9);
+    }
+    return result;
+}
+
+} // namespace
+
 Processor::Processor()
 {
     using namespace OpCreatorHelper;
@@ -277,12 +350,16 @@ int Processor::addOperator(std::string operatorId, std::vector<int> inputIds) {
     }
     return entry.mIndex;
 }
-int Processor::addControl(std::string name, float value) {
+int Processor::addControl(std::string name, float value, float rangeMin,
+                          float rangeMax, float step) {
     const int controlId = addOperator("control");
     auto* control = dynamic_cast<Control*>(mProgram.list.back().op.get());
     assert(control != nullptr);
     control->mName = std::move(name);
     control->mValue = value;
+    control->mRangeMin = rangeMin;
+    control->mRangeMax = rangeMax;
+    control->mStep = step;
     return controlId;
 }
 int Processor::addConstant(float value) {
@@ -358,8 +435,19 @@ bool Processor::compileProgram() {
         if (dynamic_cast<AudioOut*>(entry.op.get())) {
             mProgram.mAudioOutIds.push_back(entry.mInputIds[0]);
         }
-        if (dynamic_cast<Control*>(entry.op.get())) {
+        if (auto* control = dynamic_cast<Control*>(entry.op.get())) {
             mProgram.mControlIds.push_back(n);
+            const std::string controlContext = "Invalid control '" +
+                (entry.mId.empty() ? control->mName : entry.mId) + "': ";
+            if (!std::isfinite(control->mRangeMin) || !std::isfinite(control->mRangeMax) ||
+                control->mRangeMin >= control->mRangeMax) {
+                throw std::runtime_error(controlContext +
+                    "control range minimum must be less than its maximum");
+            }
+            if (control->mStep != 0.f) {
+                validateControlStep(controlContext, control->mRangeMin, control->mRangeMax,
+                                    control->mStep, 1e-6);
+            }
         }
         if (dynamic_cast<MidiBuffer*>(entry.op.get())) {
             mProgram.mMidiBufferIds.push_back(n);
@@ -938,7 +1026,11 @@ void Processor::loadFromJSON(std::string jsonString) {
                     continue;
                 } else if (type == "control" && inputIt->second.is<double>()) {
                     prototype.reset();
-                    const int opId = addControl(id, static_cast<float>(inputIt->second.get<double>()));
+                    const ControlRangeStep rangeStep = parseControlRangeStep(object, context);
+                    const int opId = addControl(id, static_cast<float>(inputIt->second.get<double>()),
+                                                static_cast<float>(rangeStep.rangeMin),
+                                                static_cast<float>(rangeStep.rangeMax),
+                                                static_cast<float>(rangeStep.step));
                     mProgram.list.back().mId = id;
                     mCompiler.mIdToIndex.emplace(id, opId);
                     continue;
@@ -1004,6 +1096,14 @@ void Processor::loadFromJSON(std::string jsonString) {
                 }
                 entry.mKitMidiId = midiIt->second.get<std::string>();
                 entry.mKitPadName = padIt->second.get<std::string>();
+            }
+            if (type == "control") {
+                const ControlRangeStep rangeStep = parseControlRangeStep(object, context);
+                auto* control = dynamic_cast<Control*>(entry.op.get());
+                assert(control != nullptr);
+                control->mRangeMin = static_cast<float>(rangeStep.rangeMin);
+                control->mRangeMax = static_cast<float>(rangeStep.rangeMax);
+                control->mStep = static_cast<float>(rangeStep.step);
             }
             if (type == "midiOut") {
                 const auto targetIt = object.find("target");
@@ -1122,6 +1222,13 @@ std::string Processor::getOpListAsJSON() {
         } else if (const auto* control = dynamic_cast<const Control*>(entry.op.get())) {
             node["type"] = picojson::value(entry.mType);
             node["input"] = picojson::value(static_cast<double>(control->mValue));
+            picojson::array range;
+            range.emplace_back(static_cast<double>(control->mRangeMin));
+            range.emplace_back(static_cast<double>(control->mRangeMax));
+            node["range"] = picojson::value(range);
+            if (control->mStep != 0.f) {
+                node["step"] = picojson::value(static_cast<double>(control->mStep));
+            }
         } else if (const auto* value = dynamic_cast<const Value*>(entry.op.get())) {
             node["type"] = picojson::value(entry.mType);
             node["input"] = picojson::value(static_cast<double>(value->initial()));
