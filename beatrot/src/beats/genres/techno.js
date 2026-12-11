@@ -15,7 +15,7 @@ export default {
   shapes: ['triad', 'power', 'sus2'],
   voicing: [-5, 14],
   scenes: { rings: 3, scope: 2, tunnel: 2, wall: 1 },
-  kit: { kick: 'deep', snare: 'clap', hat: 'noise' },
+  kit: { kick: 'deep', clap: 'big', hat: 'noise' },
   sidechain: { depth: 0.7, release: 0.3 },
   build(R, b, H) {
     const bars = b.bars;

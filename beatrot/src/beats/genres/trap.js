@@ -29,7 +29,7 @@ export default {
     ]);
     const kick = H.grid(R, kickPat, { bars, jitter: 0.3 });
     for (let bar = 0; bar < bars; bar++) {
-      if (R.chance(0.55)) kick.push({ t: bar * 16 + R.pick([3, 6, 7, 10, 11, 13, 14]), d: 1, v: 0.7 + R() * 0.25 });
+      if (R.chance(0.55)) H.extra(kick, bar * 16 + R.pick([3, 6, 7, 10, 11, 13, 14]), 0.7 + R() * 0.25);
     }
 
     const snare = H.grid(R, '........x.......', { bars, vel: 1, jitter: 0.25 });

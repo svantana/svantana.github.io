@@ -16,7 +16,7 @@ export default {
   shapes: ['triad', 'seventh', 'add9'],
   voicing: [-5, 17],
   scenes: { lava: 3, kaleido: 2, rings: 2, wall: 1 },
-  kit: { kick: 'punch', snare: 'clap', hat: 'noise' },
+  kit: { kick: 'punch', clap: 'tight', hat: 'noise' },
   sidechain: { depth: 0.6, release: 0.26 },
   build(R, b, H) {
     const bars = b.bars;

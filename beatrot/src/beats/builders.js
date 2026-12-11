@@ -36,6 +36,13 @@ export function roll(R, t0, span, n, { v0 = 0.4, v1 = 1, jitter = 0 } = {}) {
 
 export const sortByTime = (notes) => notes.sort((a, b) => a.t - b.t);
 
+// Add a fill-in hit only if nothing is already playing within `gap` steps of it.
+export function extra(notes, t, v, gap = 1) {
+  if (notes.some((n) => Math.abs(n.t - t) < gap)) return false;
+  notes.push({ t, d: 1, v });
+  return true;
+}
+
 // Pick `n` distinct steps, favouring steps with higher weight.
 export function pickSteps(R, weights, n) {
   const pool = weights.map((w, s) => ({ s, w })).filter((e) => e.w > 0);
@@ -237,6 +244,7 @@ export function bass808(R, b, kicks, opts = {}) {
   const sorted = sortByTime(kicks.slice());
   for (let i = 0; i < sorted.length; i++) {
     const k = sorted[i];
+    if (i > 0 && k.t - sorted[i - 1].t < 1) continue; // doubled kick: one note is enough
     if (R() > follow) continue;
     // jitter can push a downbeat hit a hair below zero
     const bar = Math.min(b.bars - 1, Math.max(0, Math.floor(k.t / 16)));
@@ -245,7 +253,7 @@ export function bass808(R, b, kicks, opts = {}) {
     if (R.chance(move)) deg += R.pick([6, 4, 2, -1]); // b7, 5th, b3, leading tone
     const t = Math.round(k.t * 2) / 2;
     const next = i + 1 < sorted.length ? sorted[i + 1].t : b.bars * 16;
-    const gap = next - t;
+    const gap = Math.max(1, next - t);
     const p = b.bassPitch(deg);
     const prev = notes[notes.length - 1];
     const slides = !!prev && R.chance(slide) && prev.p !== p && t - prev.t < 8;

@@ -160,8 +160,17 @@ function finish(b) {
     lane.muted = false;
   }
   b.lanes.sort((a, c) => ORDER.indexOf(a.id) - ORDER.indexOf(c.id));
+  // keep the roll readable on a phone: at most MAX_LANES, dropping garnish first
+  for (const id of DROP_ORDER) {
+    if (b.lanes.length <= MAX_LANES) break;
+    const i = b.lanes.findIndex((l) => l.id === id);
+    if (i >= 0) b.lanes.splice(i, 1);
+  }
   b.lanes.forEach((lane, i) => (lane.index = i));
 }
+
+export const MAX_LANES = 8;
+const DROP_ORDER = ['ride', 'shaker', 'perc', 'ohat', 'crash', 'fx', 'lead'];
 
 // Add a lane from inside a recipe. `spec` is either { drum } or { synth }.
 export function lane(b, id, label, spec, notes, mix) {

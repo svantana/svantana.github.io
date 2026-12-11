@@ -22,7 +22,7 @@ export default {
     const kickPat = R.pick(['x..x....x..x....', 'x.......x..x....', 'x..x.....x.x....', 'x....x....x.....', 'x.....x..x...x..']);
     const kick = H.grid(R, kickPat, { bars, jitter: 0.25 });
     for (let bar = 0; bar < bars; bar++) {
-      if (R.chance(0.4)) kick.push({ t: bar * 16 + R.pick([7, 10, 13]), d: 1, v: 0.7 + R() * 0.2 });
+      if (R.chance(0.4)) H.extra(kick, bar * 16 + R.pick([7, 10, 13]), 0.7 + R() * 0.2);
     }
 
     // the snare lands on 3, and sometimes gets pushed late

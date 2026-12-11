@@ -16,6 +16,7 @@ for (let i = 0; i < N; i++) {
   const b = generate(i);
   assert.equal(JSON.stringify(b), JSON.stringify(generate(i)), 'deterministic');
   assert.ok(b.lanes.length >= 4, `${i} ${b.style} has ${b.lanes.length} lanes`);
+  assert.ok(b.lanes.length <= 8, `${i} ${b.style} has ${b.lanes.length} lanes`);
   assert.ok(b.lanes.some((l) => l.id === 'kick'), `${i} ${b.style} has no kick`);
   assert.ok(b.bpm >= 70 && b.bpm <= 180, `bpm ${b.bpm}`);
   assert.equal(b.chords.length, b.bars);
