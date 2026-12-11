@@ -14,14 +14,14 @@ pModFilter = vm.control("MODULATOR.FILTER", 0)
 
 # VCO
 pRange = vm.control("VCO.RANGE", 0, range=[-1, 2]).round()  # 16' 8' 4' 2'
-pWidth = vm.control("VCO.PULSE WIDTH", 0.5, range=[0.1, 0.5])
+pWidth = vm.control("VCO.PULSE WIDTH", 0.25, range=[0.05, 0.5])
 pSubOct = vm.control("VCO.SUB OCT", -1, range=[-2,-1], step=1)
 pSubWidth = vm.control("VCO.SUB WIDTH", 0.5, range=[0.1, 0.5])
 
 # SOURCE MIXER
-pPulse = vm.control("SOURCE MIXER.PULSE", 1)
-pSaw = vm.control("SOURCE MIXER.SAW", 0)
-pSub = vm.control("SOURCE MIXER.SUB OSC", 0)
+pPulse = vm.control("SOURCE MIXER.PULSE", 0.5)
+pSaw = vm.control("SOURCE MIXER.SAW", 0.25)
+pSub = vm.control("SOURCE MIXER.SUB OSC", 0.25)
 pNoise = vm.control("SOURCE MIXER.NOISE", 0)
 
 # VCF
@@ -65,8 +65,8 @@ mix = vco + sub + vm.op("oscNoise") * pNoise
 env = vm.op("envADSR", {"gate": midi.gate, "a": pA, "d": pD, "s": pS, "r": pR})
 
 # 24 dB/oct: a single 4-pole ladder filter.
-cutUnit = pCutoff + pEnvAmt * env + pKey * (note - 60) / 48 + lfo * pModFilter
-cutoffHz = 20 * 2e4 ** cutUnit
+cutUnit = pCutoff + pEnvAmt * env + pKey * (note - 60) / 120 + lfo * pModFilter
+cutoffHz = 20 * 1024 ** cutUnit
 vcf = vm.op("filterLadder", {"frequency": cutoffHz, "resonance": pReso})(mix)
 
 vm.op("audioOut", vcf * (env * pVolume * 0.3))

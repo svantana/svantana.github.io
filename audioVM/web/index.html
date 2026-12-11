@@ -132,7 +132,7 @@
     .piano-key { touch-action:none; user-select:none; }
     .piano-key.white { position:relative; grid-row:1; min-width:0; border:0; border-right:1px solid var(--border); border-radius:0; background:var(--bg); color:transparent; padding:0; font:10px ui-monospace, monospace; }
     .key-label { position:absolute; right:0; bottom:4px; left:0; text-align:center; }
-    .octave-label { position:absolute; top:4px; right:0; left:0; font-size:9px; font-weight:700; text-align:center; }
+    .octave-label { position:absolute; top:4px; right:5px; left:0; font-size:9px; font-weight:400; opacity:.55; text-align:center; }
     .piano-key.white:last-of-type { border-right:0; }
     .piano-key.black { position:absolute; z-index:2; top:0; left:0; width:12px; height:60%; border:1px solid var(--border); border-top:0; border-radius:0; background:var(--bg); color:transparent; padding:0 1px 4px; display:flex; align-items:end; justify-content:center; font:9px ui-monospace, monospace; }
     #right-panel:focus-within .piano-key.white, #right-panel:focus-within .piano-key.black { color:var(--muted); }
