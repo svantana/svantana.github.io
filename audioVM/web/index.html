@@ -1251,17 +1251,31 @@
       analyser.getFloatTimeDomainData(analysisData[timeKey]);
       analyser.getFloatFrequencyData(analysisData[spectrumKey]);
     };
-    const findRisingZeroCrossing = data => {
-      let crossing = -1, distance = Infinity;
-      const middle = data.length / 2;
-      for (let index = 0; index < data.length - 1; index++) {
+    let phaseLockEnergy = new Float64Array(0);
+    // Rank every rising zero crossing the display window can centre on by the RMS
+    // of its ~1 ms neighbourhood, and trigger on the loudest one. Taking the
+    // crossing nearest the buffer middle instead leaves the choice arbitrary on
+    // signals whose cycles differ, so the trace hops between them every frame.
+    const findPhaseLock = (data, span, sampleRate) => {
+      const length = data.length;
+      if (phaseLockEnergy.length !== length + 1) phaseLockEnergy = new Float64Array(length + 1);
+      for (let index = 0; index < length; index++) {
+        phaseLockEnergy[index + 1] = phaseLockEnergy[index] + data[index] * data[index];
+      }
+      const half = Math.max(1, Math.round(sampleRate * 0.001));
+      const margin = (span - 1) / 2;
+      let crossing = -1, loudest = -1;
+      for (let index = 0; index < length - 1; index++) {
         if (data[index] <= 0 && data[index + 1] > 0) {
           // Interpolate the crossing so it does not snap between samples.
           const position = index - data[index] / (data[index + 1] - data[index]);
-          const offset = Math.abs(position - middle);
-          if (offset < distance) {
+          if (position < margin || position > length - 1 - margin) continue;
+          const from = Math.max(0, Math.round(position) - half);
+          const to = Math.min(length, Math.round(position) + half);
+          const rms = Math.sqrt((phaseLockEnergy[to] - phaseLockEnergy[from]) / (to - from));
+          if (rms > loudest) {
             crossing = position;
-            distance = offset;
+            loudest = rms;
           }
         }
       }
@@ -1353,8 +1367,8 @@
       const span = Math.max(1, Math.min(length, Math.floor(length / 2)));
       // Trigger each trace on its own signal. Sharing one trace's trigger makes
       // the other trace jump whenever the two signals are not phase-locked.
-      const trigger = findRisingZeroCrossing(data);
-      const centre = trigger >= 0 ? Math.max(0, Math.min(length - 1, trigger)) : (length - 1) / 2;
+      const trigger = findPhaseLock(data, span, audioContext ? audioContext.sampleRate : 48000);
+      const centre = trigger >= 0 ? trigger : (length - 1) / 2;
       const start = Math.max(0, Math.min(length - span, centre - (span - 1) / 2));
       analysisContext.beginPath();
       for (let x = 0; x <= width; x++) {
