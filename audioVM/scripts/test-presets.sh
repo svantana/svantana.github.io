@@ -82,6 +82,7 @@ ops_total=0
 controls_total=0
 peak_total=0
 rt_total=0
+idle_total=0
 rt_gen_total=0
 rt_gen_count=0
 header_name=name
@@ -89,12 +90,14 @@ header_ops='processed ops'
 header_controls=controls
 header_peak=peak
 header_rt='RT (ppm)'
+header_idle=idle
 header_rt_gen='RT-gen'
 name_width=${#header_name}
 ops_width=${#header_ops}
 controls_width=${#header_controls}
 peak_width=${#header_peak}
 rt_width=${#header_rt}
+idle_width=${#header_idle}
 rt_gen_width=${#header_rt_gen}
 average_name=average
 ((${#average_name} > name_width)) && name_width=${#average_name}
@@ -104,11 +107,11 @@ for preset in "${presets[@]}"; do
 done
 
 if ((generate)); then
-  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${rt_gen_width}s\n" \
-    "$header_name" "$header_ops" "$header_controls" "$header_peak" "$header_rt" "$header_rt_gen"
+  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${idle_width}s  %${rt_gen_width}s\n" \
+    "$header_name" "$header_ops" "$header_controls" "$header_peak" "$header_rt" "$header_idle" "$header_rt_gen"
 else
-  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s\n" \
-    "$header_name" "$header_ops" "$header_controls" "$header_peak" "$header_rt"
+  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${idle_width}s\n" \
+    "$header_name" "$header_ops" "$header_controls" "$header_peak" "$header_rt" "$header_idle"
 fi
 for preset in "${presets[@]}"; do
   preset_name="${preset#web/presets/}"
@@ -116,9 +119,10 @@ for preset in "${presets[@]}"; do
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$project_dir/python" \
     python3 tests/compile_preset.py "$preset" > "$program_json"
   result="$("$temp_dir/test-presets" "$preset" "$random_seed" "$sample_rate" < "$program_json")"
-  IFS=$'\t' read -r ops controls peak realtime_factor <<< "$result"
+  IFS=$'\t' read -r ops controls peak realtime_factor idle_factor <<< "$result"
   printf -v peak '%.4f' "$peak"
   printf -v realtime_factor '%.0f' "$realtime_factor"
+  printf -v idle_factor '%.0f' "$idle_factor"
   if ((generate)); then
     realtime_factor_gen=FAIL
     generated_header="$temp_dir/GeneratedPreset.h"
@@ -134,30 +138,32 @@ for preset in "${presets[@]}"; do
     fi
   fi
   if ((generate)); then
-    printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${rt_gen_width}s\n" \
-      "$preset_name" "$ops" "$controls" "$peak" "$realtime_factor" "$realtime_factor_gen"
+    printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${idle_width}s  %${rt_gen_width}s\n" \
+      "$preset_name" "$ops" "$controls" "$peak" "$realtime_factor" "$idle_factor" "$realtime_factor_gen"
   else
-    printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s\n" \
-      "$preset_name" "$ops" "$controls" "$peak" "$realtime_factor"
+    printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${idle_width}s\n" \
+      "$preset_name" "$ops" "$controls" "$peak" "$realtime_factor" "$idle_factor"
   fi
   ops_total=$((ops_total + ops))
   controls_total=$((controls_total + controls))
   peak_total="$(awk -v total="$peak_total" -v value="$peak" 'BEGIN { print total + value }')"
   rt_total="$(awk -v total="$rt_total" -v value="$realtime_factor" 'BEGIN { print total + value }')"
+  idle_total="$(awk -v total="$idle_total" -v value="$idle_factor" 'BEGIN { print total + value }')"
 done
 
 average_ops="$(awk -v total="$ops_total" -v count="${#presets[@]}" 'BEGIN { printf "%.1f", total / count }')"
 average_controls="$(awk -v total="$controls_total" -v count="${#presets[@]}" 'BEGIN { printf "%.1f", total / count }')"
 average_peak="$(awk -v total="$peak_total" -v count="${#presets[@]}" 'BEGIN { printf "%.4f", total / count }')"
 average_rt="$(awk -v total="$rt_total" -v count="${#presets[@]}" 'BEGIN { printf "%.0f", total / count }')"
+average_idle="$(awk -v total="$idle_total" -v count="${#presets[@]}" 'BEGIN { printf "%.0f", total / count }')"
 if ((generate)); then
   average_rt_gen=FAIL
   if ((rt_gen_count > 0)); then
     average_rt_gen="$(awk -v total="$rt_gen_total" -v count="$rt_gen_count" 'BEGIN { printf "%.0f", total / count }')"
   fi
-  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${rt_gen_width}s\n" \
-    "$average_name" "$average_ops" "$average_controls" "$average_peak" "$average_rt" "$average_rt_gen"
+  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${idle_width}s  %${rt_gen_width}s\n" \
+    "$average_name" "$average_ops" "$average_controls" "$average_peak" "$average_rt" "$average_idle" "$average_rt_gen"
 else
-  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s\n" \
-    "$average_name" "$average_ops" "$average_controls" "$average_peak" "$average_rt"
+  printf "%-${name_width}s  %${ops_width}s  %${controls_width}s  %${peak_width}s  %${rt_width}s  %${idle_width}s\n" \
+    "$average_name" "$average_ops" "$average_controls" "$average_peak" "$average_rt" "$average_idle"
 fi

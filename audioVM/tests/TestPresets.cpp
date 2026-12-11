@@ -57,6 +57,36 @@ bool processAndCheck(AudioVM::Processor& processor, int frames, int& inputSample
     return true;
 }
 
+// Measure the cost of the program alone: no audio input, no MIDI, no control
+// changes, so the result isolates per-block overhead from input-driven work.
+double measureIdle(const std::string& json, float sampleRate, int totalFrames) {
+    AudioVM::Processor processor;
+    processor.setup(sampleRate, kChannels, kChannels, kBlockSize);
+    processor.loadFromJSON(json);
+
+    std::vector<std::vector<float>> input(kChannels, std::vector<float>(kBlockSize, 0.f));
+    std::vector<std::vector<float>> output(kChannels, std::vector<float>(kBlockSize));
+    float* inputPointers[kChannels];
+    float* outputPointers[kChannels];
+    for (int channel = 0; channel < kChannels; ++channel) {
+        inputPointers[channel] = input[channel].data();
+        outputPointers[channel] = output[channel].data();
+    }
+
+    std::chrono::duration<double> processingTime{};
+    int processedFrames = 0;
+    while (processedFrames < totalFrames) {
+        const int frames = std::min(kBlockSize, totalFrames - processedFrames);
+        const auto start = std::chrono::steady_clock::now();
+        processor.process(inputPointers, outputPointers, frames);
+        processingTime += std::chrono::steady_clock::now() - start;
+        processedFrames += frames;
+    }
+
+    const double referenceSeconds = static_cast<double>(totalFrames) / kRealtimeReferenceSampleRate;
+    return processingTime.count() / referenceSeconds;
+}
+
 uint32_t seedFor(const std::string& text) {
     uint32_t seed = 2166136261u;
     for (const unsigned char character : text) {
@@ -203,8 +233,9 @@ int main(int argc, char* argv[]) {
         const double referenceSeconds = static_cast<double>(inputSample)
             / kRealtimeReferenceSampleRate;
         const double realtimeFactor = processingTime.count() / referenceSeconds;
+        const double idleFactor = measureIdle(json, static_cast<float>(sampleRate), totalFrames);
         std::cout << numProcessOps << '\t' << numControls << '\t' << peak << '\t'
-                  << (1'000'000 * realtimeFactor) << '\n';
+                  << (1'000'000 * realtimeFactor) << '\t' << (1'000'000 * idleFactor) << '\n';
     } catch (const std::exception& error) {
         std::cerr << presetName << ": " << error.what() << '\n';
         return 1;

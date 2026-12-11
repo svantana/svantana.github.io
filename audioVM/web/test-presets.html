@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AudioVM Preset Tests</title>
+  <script src="./themes.js"></script>
   <style>
-    :root { color-scheme:dark; --bg:#111214; --panel:#191b1f; --border:#30343a; --text:#e8eaf0; --muted:#9299a5; --accent:#92e5b1; --danger:#ff8f8f; }
     * { box-sizing:border-box; }
     body { max-width:1100px; margin:0 auto; padding:32px 20px; background:var(--bg); color:var(--text); font:14px/1.4 ui-sans-serif,system-ui,sans-serif; }
     header { display:flex; align-items:center; gap:16px; margin-bottom:20px; }
@@ -13,7 +13,7 @@
     .back { margin-left:auto; color:var(--muted); text-decoration:none; }
     .back:hover { color:var(--accent); }
     p { color:var(--muted); }
-    button { border:1px solid var(--border); border-radius:5px; background:#282c32; color:var(--text); padding:7px 11px; font:inherit; cursor:pointer; }
+    button { border:1px solid var(--border); border-radius:5px; background:var(--surface-raised); color:var(--text); padding:7px 11px; font:inherit; cursor:pointer; }
     button:hover:not(:disabled) { border-color:var(--accent); }
     button:disabled { cursor:wait; opacity:.55; }
     #status { color:var(--muted); }
@@ -23,8 +23,8 @@
     th { color:var(--muted); font-weight:600; }
     th:first-child, td:first-child { text-align:left; }
     tbody tr:last-child td { border-bottom:0; }
-    tbody tr.average { background:rgba(146,229,177,.1); font-weight:600; }
-    tbody tr[data-state="running"] { background:rgba(146,229,177,.07); }
+    tbody tr.average { background:var(--selection); font-weight:600; }
+    tbody tr[data-state="running"] { background:var(--tint); }
     tbody tr[data-state="error"] { color:var(--danger); }
     .error { display:block; max-width:420px; overflow:hidden; color:var(--danger); text-overflow:ellipsis; }
   </style>

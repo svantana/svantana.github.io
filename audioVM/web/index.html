@@ -5,14 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <title>AudioVM Player</title>
-  <script>
-    // Daylight hours get the light workspace; evenings start in the darker one.
-    const hour = new Date().getHours();
-    document.documentElement.dataset.theme = hour >= 7 && hour < 19 ? 'light' : 'dark';
-  </script>
+  <script src="./themes.js"></script>
   <style>
-    :root { color-scheme:dark; --bg:#111214; --panel:#191b1f; --surface:#15171b; --surface-raised:#282c32; --editor:#14161a; --analysis:#111317; --border:#30343a; --divider:#292d33; --text:#e8eaf0; --muted:#9299a5; --subtle:#bac3cf; --gutter:#69717d; --code:#d7e5dc; --accent:#92e5b1; --accent-text:#102116; --danger:#ff8f8f; --danger-bg:#331d20; --danger-border:#67353a; --syntax-keyword:#c99bff; --syntax-string:#9ee6b4; --syntax-number:#f2c17d; --syntax-comment:#737b87; --syntax-builtin:#82caff; --syntax-function:#ffb7cf; --canvas-grid:rgba(255,255,255,.12); }
-    :root[data-theme="light"] { color-scheme:light; --bg:#f4f6f8; --panel:#ffffff; --surface:#edf1f5; --surface-raised:#ffffff; --editor:#fbfcfd; --analysis:#f8fafc; --border:#cbd4de; --divider:#dbe2e9; --text:#1d2935; --muted:#5f6d7b; --subtle:#435364; --gutter:#788797; --code:#243b32; --accent:#18794e; --accent-text:#fff; --danger:#b42318; --danger-bg:#fff1f0; --danger-border:#f0b5af; --syntax-keyword:#6946a8; --syntax-string:#187343; --syntax-number:#a95d08; --syntax-comment:#758291; --syntax-builtin:#176da5; --syntax-function:#ad3f61; --canvas-grid:rgba(36,51,66,.16); }
     * { box-sizing:border-box; }
     body { margin:0; height:100vh; overflow:hidden; background:var(--bg); color:var(--text); font:14px/1.4 ui-sans-serif, system-ui, sans-serif; }
     #status { min-width:0; margin-left:auto; overflow:hidden; color:var(--muted); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
@@ -31,8 +25,7 @@
     #operator-resize { grid-column:2; }
     #editor-panel { grid-column:3; }
     #player-resize { grid-column:4; }
-    #right-panel { position:relative; grid-column:5; --bg:#121212; --panel:#1a1a1a; --surface:#161616; --surface-raised:#2a2a2a; --analysis:#121212; --border:#333333; --divider:#292929; --text:#ebebeb; --muted:#999999; --subtle:#c2c2c2; --accent:#d4d4d4; --accent-text:#111111; --danger:#e0e0e0; --danger-bg:#262626; --danger-border:#555555; background:var(--bg); color:var(--text); }
-    :root[data-theme="light"] #right-panel { --bg:#f5f5f5; --panel:#ffffff; --surface:#eeeeee; --surface-raised:#ffffff; --analysis:#f8f8f8; --border:#d0d0d0; --divider:#e0e0e0; --text:#1f1f1f; --muted:#666666; --subtle:#444444; --accent:#404040; --accent-text:#ffffff; --danger:#262626; --danger-bg:#ebebeb; --danger-border:#b5b5b5; }
+    #right-panel { position:relative; grid-column:5; background:var(--bg); color:var(--text); }
     .resize-handle { position:relative; z-index:2; cursor:col-resize; background:var(--border); touch-action:none; }
     .resize-handle:hover, .resize-handle.resizing { background:var(--accent); }
     .resize-handle::after { position:absolute; top:0; right:-3px; bottom:0; left:-3px; content:""; }
@@ -66,12 +59,11 @@
     #program { flex:1; min-width:0; min-height:0; }
     .editor-toolbar { flex:none; height:60px; padding:10px 14px; display:flex; align-items:center; gap:10px; border-top:1px solid var(--border); background:var(--panel); }
     .editor-toolbar button, .editor-toolbar select { flex:none; white-space:nowrap; }
-    #theme-toggle { width:30px; height:30px; padding:0; font-size:15px; line-height:1; }
     #audio-stats { display:flex; align-items:center; gap:5px; min-height:30px; padding:0 7px; border:1px solid var(--border); border-radius:0; background:var(--surface); color:var(--muted); font:10px ui-monospace, monospace; white-space:nowrap; }
     #audio-stats[hidden] { display:none; }
     #cpu-load { min-width:30px; color:var(--accent); text-align:right; }
     #audio-format { padding-left:5px; border-left:1px solid var(--border); }
-    #controls-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; background-image:linear-gradient(to right, var(--divider) 1px, transparent 1px), linear-gradient(to bottom, var(--divider) 1px, transparent 1px); background-size:20px 20px; background-attachment:local; }
+    #controls-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; background-image:linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px); background-size:20px 20px; background-attachment:local; }
     #controls-scroll::-webkit-scrollbar { width:10px; }
     #controls-scroll::-webkit-scrollbar-track { background:var(--surface); border-left:1px solid var(--border); }
     #controls-scroll::-webkit-scrollbar-thumb { background:var(--border); }
@@ -102,9 +94,8 @@
     #transport-bpm, #transport-loop, #transport-metronome { width:101px; }
     #transport-position { width:101px; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; padding:0 7px; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); }
     #transport-toggle.running { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
-    .numbox { --value-fill:0%; position:relative; isolation:isolate; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; width:101px; min-width:101px; max-width:101px; height:41px; min-height:41px; padding:0 7px; overflow:hidden; border:1px solid var(--border); border-radius:0; background:var(--surface-raised); cursor:ns-resize; touch-action:none; box-sizing:border-box; }
-    .numbox::before { position:absolute; z-index:-1; inset:0 auto 0 0; width:var(--value-fill); background:#ff9999; opacity:.28; content:""; }
-    :root[data-theme="light"] .numbox::before { opacity:.4; }
+    .numbox { --value-fill:0%; position:relative; isolation:isolate; display:grid; grid-template-rows:auto auto; align-content:center; gap:1px; width:101px; min-width:101px; max-width:101px; height:41px; min-height:41px; padding:0 7px; overflow:hidden; border:1px solid var(--border); border-radius:0; background:var(--bg); cursor:ns-resize; touch-action:none; box-sizing:border-box; }
+    .numbox::before { position:absolute; z-index:-1; inset:0 auto 0 0; width:var(--value-fill); background:var(--value-fill-color); content:""; }
     .numbox-name, .numbox-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .numbox-name { color:var(--muted); font-size:11px; line-height:14px; font-weight:600; }
     .numbox-value { color:var(--text); font:12px/15px ui-monospace, monospace; height:15px; }
@@ -125,7 +116,7 @@
     #error, #warning { display:none; margin:0; padding:20px; font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; }
     #error { background:var(--danger-bg); color:var(--danger); border-top:1px solid var(--danger-border); }
     #warning { background:var(--surface-raised); color:var(--text); border-top:1px solid var(--border); }
-    #right-panel:focus { outline:2px solid var(--accent); outline-offset:-2px; }
+    #right-panel:focus { outline:none; }
     .keyboard-panel { flex:none; height:60px; padding:0; border-top:1px solid var(--border); background:var(--panel); }
     #piano { position:relative; height:100%; display:grid; border:0; border-radius:0; overflow:hidden; background:var(--bg); }
     #piano.kit { grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); background:var(--panel); }
@@ -137,12 +128,14 @@
     .piano-key.black { position:absolute; z-index:2; top:0; left:0; width:12px; height:60%; border:1px solid var(--border); border-top:0; border-radius:0; background:var(--bg); color:transparent; padding:0 1px 4px; display:flex; align-items:end; justify-content:center; font:9px ui-monospace, monospace; }
     #right-panel:focus-within .piano-key.white, #right-panel:focus-within .piano-key.black { color:var(--muted); }
     .piano-key:hover:not(.active) { background:var(--surface); }
-    .piano-key.active, .piano-key.black.active { background:rgba(255,153,153,.28); color:var(--accent-text); }
+    .piano-key.active, .piano-key.black.active { background:var(--key-active); color:var(--text); }
+    /* A black key sits over the seam between two white keys, so its lit state
+       keeps an opaque base under the translucent fill. */
+    .piano-key.black.active { background-color:var(--bg); background-image:linear-gradient(var(--key-active), var(--key-active)); }
     .piano-key.kit-pad { position:relative; grid-row:1; min-width:0; border:0; border-right:1px solid var(--border); border-radius:0; background:var(--panel); color:var(--text); padding:8px 4px; font:12px ui-monospace, monospace; }
     .piano-key.kit-pad:last-child { border-right:0; }
     .piano-key.kit-pad .key-label { display:block; margin-bottom:6px; color:var(--muted); font-size:10px; }
-    .piano-key.kit-pad.active { background:rgba(255,153,153,.28); color:var(--accent-text); }
-    :root[data-theme="light"] .piano-key.active, :root[data-theme="light"] .piano-key.black.active, :root[data-theme="light"] .piano-key.kit-pad.active { background:rgba(255,153,153,.4); }
+    .piano-key.kit-pad.active { background:var(--key-active); color:var(--text); }
     @media (max-width:720px) { body { height:auto; min-height:100vh; overflow:auto; } main, main.ops-collapsed { grid-template-columns:1fr; grid-template-rows:auto minmax(340px, 56vh) auto; height:auto; min-height:100vh; overflow:visible; } #operator-sidebar, #operator-resize, #editor-panel, #player-resize, #right-panel { grid-column:auto; } .resize-handle { display:none; } #operator-sidebar { max-height:42vh; } section + section { border:0; border-top:1px solid var(--border); } #controls-scroll { min-height:220px; } }
   </style>
 </head>
@@ -170,7 +163,7 @@
         <div id="audio-stats" hidden role="status" aria-label="Audio engine statistics">
           <span>CPU</span><span id="cpu-load">0%</span><span id="audio-format"></span>
         </div>
-        <button id="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" title="Switch to light theme">☀</button>
+        <select id="theme-select" aria-label="Theme"></select>
         <span id="status">Loading AudioVM…</span>
       </div>
     </section>
@@ -235,7 +228,7 @@
     }}
   </script>
   <script type="module">
-    import { EditorState, RangeSetBuilder } from 'https://cdn.jsdelivr.net/npm/@codemirror/state@6.5.2/+esm';
+    import { EditorState, RangeSetBuilder, Compartment } from 'https://cdn.jsdelivr.net/npm/@codemirror/state@6.5.2/+esm';
     import { EditorView, Decoration, ViewPlugin, keymap, lineNumbers } from 'https://cdn.jsdelivr.net/npm/@codemirror/view@6.36.4/+esm';
     import { indentUnit, indentOnInput } from 'https://cdn.jsdelivr.net/npm/@codemirror/language@6.11.0/+esm';
     import { defaultKeymap, history as editorHistory, historyKeymap, indentLess, indentMore } from 'https://cdn.jsdelivr.net/npm/@codemirror/commands@6.8.1/+esm';
@@ -248,7 +241,7 @@
     const loadButton = document.querySelector('#load');
     const playButton = document.querySelector('#play');
     const webMidiButton = document.querySelector('#web-midi');
-    const themeToggle = document.querySelector('#theme-toggle');
+    const themeSelect = document.querySelector('#theme-select');
     const audioStats = document.querySelector('#audio-stats');
     const cpuLoad = document.querySelector('#cpu-load');
     const audioFormat = document.querySelector('#audio-format');
@@ -290,16 +283,17 @@
     const operatorSearch = document.querySelector('#operator-search');
     const operatorList = document.querySelector('#operator-list');
     const operatorCount = document.querySelector('#operator-sidebar-count');
-    const setTheme = theme => {
-      document.documentElement.dataset.theme = theme;
-      const isLight = theme === 'light';
-      themeToggle.textContent = isLight ? '☾' : '☀';
-      themeToggle.setAttribute('aria-label', `Switch to ${isLight ? 'dark' : 'light'} theme`);
-      themeToggle.title = themeToggle.getAttribute('aria-label');
-      themeToggle.setAttribute('aria-pressed', String(isLight));
-    };
-    setTheme(document.documentElement.dataset.theme);
-    themeToggle.addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'));
+    for (const theme of audioVMThemes.themes) {
+      const option = document.createElement('option');
+      option.value = theme.id;
+      option.textContent = theme.label;
+      themeSelect.append(option);
+    }
+    themeSelect.value = audioVMThemes.current.id;
+    themeSelect.addEventListener('change', () => {
+      audioVMThemes.apply(themeSelect.value);
+      editorView.dispatch({ effects: editorThemeCompartment.reconfigure(makeEditorTheme()) });
+    });
     // This is one continuous Ableton-style piano row. Use physical positions so
     // the notes remain in place across QWERTY, AZERTY, QWERTZ, and Dvorak.
     // The punctuation keys immediately beyond P continue the row to the edge of
@@ -403,7 +397,8 @@
       }
     }, { decorations: plugin => plugin.decorations });
 
-    const editorTheme = EditorView.theme({
+    const editorThemeCompartment = new Compartment();
+    const makeEditorTheme = () => EditorView.theme({
       '&': { height: '100%', backgroundColor: 'var(--editor)', color: 'var(--code)' },
       '.cm-scroller': { overflow: 'auto', font: '13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' },
       '.cm-content': { minHeight: '100%', padding: '16px 22px 40px 14px', caretColor: 'var(--text)' },
@@ -417,8 +412,8 @@
       '.cm-python-builtin': { color: 'var(--syntax-builtin)' },
       '.cm-python-function': { color: 'var(--syntax-function)' },
       '&.cm-focused': { outline: 'none' },
-      '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: 'rgba(146,229,177,.32)' },
-    }, { dark: true });
+      '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: 'var(--selection)' },
+    }, { dark: audioVMThemes.current.scheme === 'dark' });
 
     let editorView;
     const editor = {
@@ -435,13 +430,13 @@
           editorHistory(),
           indentOnInput(),
           indentUnit.of('  '),
-          indentationMarkers({ markerType: 'codeOnly', colors: { dark: 'var(--border)', activeDark: 'var(--gutter)' } }),
+          indentationMarkers({ markerType: 'codeOnly', colors: { light: 'var(--border)', dark: 'var(--border)', activeLight: 'var(--gutter)', activeDark: 'var(--gutter)' } }),
           EditorState.tabSize.of(2),
           pythonLanguage(),
           EditorView.lineWrapping,
           wrappedLineIndent,
           pythonSyntaxHighlighting,
-          editorTheme,
+          editorThemeCompartment.of(makeEditorTheme()),
           keymap.of([
             { key: 'Mod-s', run: () => { savePatch(); return true; } },
             { key: 'Mod-Enter', run: () => { loadPatch(); return true; } },
@@ -1383,19 +1378,19 @@
       readAnalysisData(inputAnalyser, 'inputTime', 'inputSpectrum');
       readAnalysisData(outputAnalyser, 'outputTime', 'outputSpectrum');
       analysisContext.clearRect(0, 0, width, height);
-      const theme = getComputedStyle(document.documentElement);
-      analysisContext.fillStyle = theme.getPropertyValue('--analysis');
+      const { tokens } = audioVMThemes.current;
+      analysisContext.fillStyle = tokens.analysis;
       analysisContext.fillRect(0, 0, width, height);
-      analysisContext.strokeStyle = theme.getPropertyValue('--canvas-grid');
+      analysisContext.strokeStyle = tokens.grid;
       analysisContext.lineWidth = 1;
       analysisContext.beginPath(); analysisContext.moveTo(0, height / 2); analysisContext.lineTo(width, height / 2); analysisContext.stroke();
       if (showSpectrum.checked) {
-        if (showInput.checked && analysisData.inputSpectrum.length) drawSpectrum(analysisData.inputSpectrum, 'rgba(78, 159, 255, .34)', width, height);
-        if (showOutput.checked && analysisData.outputSpectrum.length) drawSpectrum(analysisData.outputSpectrum, 'rgba(255, 102, 108, .34)', width, height);
+        if (showInput.checked && analysisData.inputSpectrum.length) drawSpectrum(analysisData.inputSpectrum, tokens['input-fill'], width, height);
+        if (showOutput.checked && analysisData.outputSpectrum.length) drawSpectrum(analysisData.outputSpectrum, tokens['output-fill'], width, height);
       }
       if (showOscilloscope.checked) {
-        if (showInput.checked && analysisData.inputTime.length && hasSignal(analysisData.inputTime)) drawWaveform(analysisData.inputTime, '#4e9fff', width, height);
-        if (showOutput.checked && analysisData.outputTime.length) drawWaveform(analysisData.outputTime, '#ff666c', width, height);
+        if (showInput.checked && analysisData.inputTime.length && hasSignal(analysisData.inputTime)) drawWaveform(analysisData.inputTime, tokens.input, width, height);
+        if (showOutput.checked && analysisData.outputTime.length) drawWaveform(analysisData.outputTime, tokens.output, width, height);
       }
     };
     new ResizeObserver(resizeAnalysisCanvas).observe(analysisCanvas);
