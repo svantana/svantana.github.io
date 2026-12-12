@@ -87,10 +87,10 @@
         // Accent and error state
         accent: '#6fe8d8', danger: '#ff9d9d',
         // Syntax highlighting
-        keyword: '#e0c8ff', string: '#b8f5c8', number: '#ffd98a',
-        comment: '#9cc0e6', builtin: '#a8dcff', function: '#ffc2d6',
+        keyword: '#e0c8ff', string: '#bcffef', number: '#ff9d9d',
+        comment: '#a4c5e9', builtin: '#a8dcff', function: '#ffc2d6',
         // Analysis traces
-        input: '#ffd166', output: '#ff8fa3',
+        input: '#f3f3f3', output: '#ff8fa3',
         // Grid lines and control value fill
         grid: '#2b6696', fill: '#9fb8ff',
       },

@@ -9,14 +9,14 @@ pLfoRate = vm.control("MODULATOR.RATE", 1, range=[0.1, 20])
 pLfoWave = vm.control("MODULATOR.WAVEFORM", 0, step=1) # 0 triangle, 1 square
 pLfoTrig = vm.control("MODULATOR.TRIG", 0, step=1)
 pModPitch = vm.control("MODULATOR.PITCH", 0, range=[0,12])
-pModPWM = vm.control("MODULATOR.PWM", 0)
+pModPWM = vm.control("MODULATOR.PWM", 0, range=[0,0.5])
 pModFilter = vm.control("MODULATOR.FILTER", 0)
 
 # VCO
 pRange = vm.control("VCO.RANGE", 0, range=[-1, 2]).round()  # 16' 8' 4' 2'
-pWidth = vm.control("VCO.PULSE WIDTH", 0.25, range=[0.05, 0.5])
+pWidth = vm.control("VCO.PULSE WIDTH", 0.7, range=[0.5, 0.95])
 pSubOct = vm.control("VCO.SUB OCT", -1, range=[-2,-1], step=1)
-pSubWidth = vm.control("VCO.SUB WIDTH", 0.5, range=[0.1, 0.5])
+pSubWidth = vm.control("VCO.SUB WIDTH", 0.5, range=[0.5, 0.95])
 
 # SOURCE MIXER
 pPulse = vm.control("SOURCE MIXER.PULSE", 0.5)
@@ -54,7 +54,7 @@ prevGate.write(midi.gate)
 note = vm.op("smoother", {"time": pPort * legato})(midi.note)
 pitch = note + 12 * pRange + lfo * pModPitch
 
-width = vm.min(0.95, vm.max(0.05, pWidth + lfo * pModPWM))
+width = pWidth + lfo * pModPWM
 # One oscillator, as on the hardware: pulse amount morphs saw into pulse, so the
 # ratio of the two mixer sliders sets the blend and their sum sets the level.
 level = pPulse + pSaw

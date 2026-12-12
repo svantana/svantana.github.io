@@ -70,10 +70,12 @@ static inline float fastNegExp(float x) {
 }
 
 float FilterDelay::getLag(Reader &R) {
-    return mWritePos - R.pos + mBuf.size() * (mWritePos < R.pos) - TabLag;
+    // Both heads live in [0, getLength()); wrapping by the padded buffer size
+    // would report the lag Pad samples too long once per ring revolution.
+    return mWritePos - R.pos + getLength() * (mWritePos < R.pos) - TabLag;
 }
 void FilterDelay::setLag(Reader &R, float lag) {
-    R.pos = mWritePos - (lag+TabLag) + mBuf.size() * (mWritePos < (lag+TabLag));
+    R.pos = mWritePos - (lag+TabLag) + getLength() * (mWritePos < (lag+TabLag));
 }
 static inline float lerp(float a, float b, float p) {
     return a + (b-a)*p;

@@ -139,7 +139,7 @@ public:
     enum In  { Rate, Shape, Reset, ResetPhase, NumInputs };
     enum Out { Output, NumOutputs };
     std::string getPortName(Port::Dir dir, int index) override {
-        cStr i[]={"rate","shape","reset", "reset phase"};
+        cStr i[]={"rate", "shape", "reset", "reset phase"};
         cStr o[]={"output"};
         return (dir==Port::In) ? i[index] : o[index];
     }
@@ -565,7 +565,7 @@ void Voice::render(float **outBufs, int numSamples, int numChannels) {
 
 class OscAnalog : public Operator {
 public:
-    enum In { FreqHz, NoteNumber, Color, PulseAmount, PulseWidth, UnisonCount, UnisonCents, Gain, Stereo, NumInputs };
+    enum In { FreqHz, NoteNumber, Color, PulseAmount, PulseWidth, UnisonCount, UnisonCents, Gain, Stereo, Reset, NumInputs };
     enum Out { Output, NumOutputs };
 
     OscAnalog() {}
@@ -575,7 +575,7 @@ public:
         return dir == Port::In ? NumInputs : NumOutputs;
     }
     std::string getPortName(Port::Dir dir, int index) override {
-        static const cStr inputs[] = {"frequency", "note", "color", "pulse amount", "pulse width", "unison count", "unison spread", "gain", "stereo"};
+        static const cStr inputs[] = {"frequency", "note", "color", "pulse amount", "pulse width", "unison count", "unison spread", "gain", "stereo", "reset"};
         static const cStr outputs[] = {"output"};
         return dir == Port::In ? inputs[index] : outputs[index];
     }
@@ -608,9 +608,12 @@ public:
         float unisonAcc[2] = {1.f, unisonScales[1]};
         float d = P[Voice::Color]*2-1, d2=d*d, colorGain = 1 + d2*d2;
         float uniGain = gain * colorGain / sqrtf(unisonCount);
-        const float stereoWidth = std::isfinite(ins[Stereo].value())
-            ? std::clamp(ins[Stereo].value(), 0.f, 1.f) : 0.f;
+        const float stereoWidth = std::clamp(ins[Stereo].value(), 0.f, 1.f);
         
+        float resetAmount = ins[Reset].valueOrDefault(0.f);
+        if (resetAmount > 0) {
+            mVoice.resetVoiceSoft(resetAmount);
+        }
         mVoice.m_num_oscillators = (int)(.999f + unisonCount);
         
         for (int o = 0; o < mVoice.m_num_oscillators; o++) {

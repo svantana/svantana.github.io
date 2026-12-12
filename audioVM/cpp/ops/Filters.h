@@ -169,6 +169,50 @@ private:
     float mGain = 1.f;
 };
 
+class FilterPeak : public FilterLP {
+public:
+    enum { PeakAmp = FilterLP::NumInputs, NumInputs = PeakAmp + 1 };
+    std::string getName() { return "FilterPeak"; }
+    int getNumPorts(Port::Dir dir) override {
+        return dir == Port::Out ? NumOutputs : NumInputs;
+    }
+    std::string getPortName(Port::Dir dir, int index) override {
+        if (dir == Port::In && index == PeakAmp) return "peakAmp";
+        return FilterLP::getPortName(dir, index);
+    }
+    void process(Buffer *i, Buffer *o, int N) override {
+        Coefs T = getCoefs(i), C = mCoefs;
+        float ampTrg = i[PeakAmp].valueOrDefault(1.f);
+        if (i[Reset].value() > .5f) {
+            reset();
+            C = T;
+            mAmp = ampTrg;
+        }
+        Coefs cStep = getCoefStep(C, T);
+        State states[MaxNumChannels];
+        std::copy_n(mStates, MaxNumChannels, states);
+        float amp = mAmp, ampStep = (ampTrg - amp) / mBlockSize;
+        for (int n = 0; n < N; n++) {
+            stepCoefs(C, T, cStep);
+            amp += ampStep;
+            float mix = (amp - 1.f) * C.d;
+            for (int ch = 0; ch < o[Output].numChannels; ++ch) {
+                float x = i[Input].data(ch)[n], bp = states[ch].b;
+                float hp = doSVF(x, states[ch], C);
+                // The band-pass state taken before the update, plus k/2 of the
+                // high-pass output, peaks at unity gain with zero phase and
+                // vanishes at DC and Nyquist.
+                o[Output].data(ch)[n] = x + mix * (bp + .5f * C.k * hp);
+            }
+        }
+        std::copy_n(states, MaxNumChannels, mStates);
+        mCoefs = C;
+        mAmp = amp;
+    }
+private:
+    float mAmp = 1.f;
+};
+
 class FilterSatLP : public Operator {
 public:
     enum In  { Input, FreqHz, Resonance, NumInputs };

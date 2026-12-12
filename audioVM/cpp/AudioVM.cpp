@@ -176,6 +176,7 @@ Processor::Processor()
     registerType("filterLP", make<FilterLP>(), "Applies a resonant low-pass filter to a full-rate signal.");
     registerType("filterBP", make<FilterBP>(), "Applies a resonant band-pass filter to a full-rate signal.");
     registerType("filterHP", make<FilterHP>(), "Applies a resonant high-pass filter to a full-rate signal.");
+    registerType("filterPeak", make<FilterPeak>(), "Applies a peaking equalizer filter to a full-rate signal.");
     registerType("filterLadder", make<Ladder4>(), "Applies a Moog-style 4-pole ladder low-pass filter to a full-rate signal.");
     registerType("bodeShift", make<BodeShift>(), "Shifts a full-rate signal's frequency by the specified number of Hz.");
     registerType("smoother", make<Smoother>(), "Applies a first order smoothing to a control signal.");
@@ -183,7 +184,7 @@ Processor::Processor()
     registerType("envExp", make<EnvExp>(), "Generates a repeating exponential decay envelope.");
     registerType("envFollow", make<EnvFollower>(), "Tracks the amplitude envelope of an incoming signal.");
     registerType("compressor", make<Compressor>(), "Classic dynamic compression an audio signal");
-    registerType("lfo", make<LFORamp>(), "LFO with shape -1: square, 0: sin, 1: saw");
+    registerType("lfo", make<LFO>(), "LFO with shape -1: square, 0: sin, 1: saw");
     registerType("lfoRamp", make<LFORamp>(), "LFO ramping linearly from 0 to 1");
     registerType("vca", make<VCA>(), "Applies a control gain to an audio signal");
     registerType("saturation", make<Saturation>(), "Soft saturation of an audio signal");
