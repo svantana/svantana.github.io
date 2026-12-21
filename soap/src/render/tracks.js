@@ -178,7 +178,27 @@ export function draw() {
     ctx.globalAlpha = 1;
     drawMeter(x + w - 6 - METER_W, H - 6 - METER_H, t.master ? meter.level : t.level || 0);
     ctx.restore();
+    if (i > 0) drawSeam(ctx, x, H, shade(state.tracks[i - 1]), shade(t));
     x += w;
   });
   if (state.genie) drawGenie(state.genie.track);
+}
+
+function shade(t) {
+  return t.master ? '#393731' : `oklch(from ${t.color} calc(l * 0.28) calc(c * 0.65) h)`;
+}
+
+function drawSeam(ctx, x, height, left, right) {
+  ctx.save();
+  ctx.globalAlpha = 0.09;
+  for (const [direction, color] of [[1, left], [-1, right]]) {
+    const radius = 9 * direction;
+    const shade = ctx.createLinearGradient(x, 0, x + radius, 0);
+    shade.addColorStop(0, color);
+    shade.addColorStop(0.22, `color-mix(in srgb, ${color} 45%, transparent)`);
+    shade.addColorStop(1, 'transparent');
+    ctx.fillStyle = shade;
+    ctx.fillRect(x, 0, radius, height);
+  }
+  ctx.restore();
 }
