@@ -1,6 +1,6 @@
 import { MASTER_COLOR, DEFAULT_SHIFT } from './config.js';
 import { setGain } from './engine.js';
-import { HARMONIES, palette } from './themes.js';
+import { HARMONIES, palette, meterPalette } from './themes.js';
 
 const defaultHue = 40;
 
@@ -21,6 +21,7 @@ export const state = {
   harmony: 0,
   hue: defaultHue,
   colors: palette(HARMONIES[0], defaultHue),
+  meters: meterPalette(HARMONIES[0], defaultHue),
   propSel: 0,
   patProp: -1, // focused pattern property: -1 none, 0 steps, 1 rate
   genie: null, // open pattern generator: { track, pattern, original, density, complexity, qd, qc, seed }
@@ -33,6 +34,7 @@ export const state = {
 
 function applyTheme() {
   state.colors = palette(HARMONIES[state.harmony], state.hue);
+  state.meters = meterPalette(HARMONIES[state.harmony], state.hue);
   for (const t of state.tracks) {
     if (!t.master) t.color = state.colors[t.colorIndex];
   }

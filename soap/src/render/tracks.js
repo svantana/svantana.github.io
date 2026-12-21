@@ -153,6 +153,8 @@ export function draw() {
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   const cw = Math.max(COMPACT, W - COMPACT * (state.tracks.length - 1));
   const S = Math.min(cw, H) * GRID_SIZE, cell = S / 16, r = cell * CIRCLE_RATIO, oy = (H - S) / 2;
+  const meterMargin = 8;
+  const meterHeight = Math.min(METER_H, Math.max(1, oy - meterMargin - 12));
   const erasing = (state.eHeld && state.meta) || state.bs;
   let x = 0;
   state.tracks.forEach((t, i) => {
@@ -176,7 +178,8 @@ export function draw() {
     ctx.globalAlpha = state.mode === 0 ? 1 : INACTIVE_ALPHA;
     ctx.fillText(String(i), x + 6, 6);
     ctx.globalAlpha = 1;
-    drawMeter(x + w - 6 - METER_W, H - 6 - METER_H, t.master ? meter.level : t.level || 0);
+    const meterX = i !== state.cur ? x + (w - METER_W) / 2 : x + w - meterMargin - METER_W;
+    drawMeter(meterX, H - meterMargin - meterHeight, t.master ? meter.level : t.level || 0, t, meterHeight);
     ctx.restore();
     x += w;
   });
