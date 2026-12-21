@@ -36,17 +36,15 @@ function drawControlOverlay(t, ox, oy, cell, steps, off, nc) {
 
 // Focused pattern property (steps/rate) as a single centered pill, shown
 // while C is held instead of the synth controls.
-function drawPatternPropSlider(t, p, ox, oy, cell, steps, off, nc, x0, w, r) {
+function drawPatternPropSlider(p, ox, oy, cell, steps, off, nc, r) {
   const rows = Math.min(4, steps);
   const isSteps = state.patProp === 0;
   const norm = isSteps
     ? (p.steps - 1) / 15
     : RATES.indexOf(p.rate) / (RATES.length - 1);
-  // Right of the steps/rate number circles (see drawPatternProps geometry).
-  const R = r * 2;
   const right = ox + (off + nc - 0.5) * cell + r;
-  const x = Math.min(right + 4 * R + Math.round(cell * 0.5), x0 + w - 8 - cell);
-  const top = oy + Math.round((steps - rows) / 2) * cell;
+  const x = right + cell * (isSteps ? 0.82 : 3.02);
+  const top = oy + Math.max(3, Math.round((steps - rows) / 2)) * cell;
   drawSliderPill(x, top, cell, rows * cell, null,
     Math.max(0, Math.min(1, norm)), true, cell);
 }
@@ -111,10 +109,10 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
   ctx.globalAlpha = 1;
   drawLabels(ox, oy + S, cell, nc, off, t.sound.kind !== 'kit');
   if (state.ctrlOverlay && !state.genie) {
-    if (state.patProp >= 0) drawPatternPropSlider(t, p, ox, oy, cell, steps, off, nc, x0, w, r);
+    if (state.patProp >= 0) drawPatternPropSlider(p, ox, oy, cell, steps, off, nc, r);
     else drawControlOverlay(t, ox, oy, cell, steps, off, nc);
   }
-  drawPatternProps(p, ox + (off + nc - 0.5) * cell + r, oy, cell, r);
+  drawPatternProps(p, t.color, playRow, ox + (off + nc - 0.5) * cell + r, oy, cell, r);
   const pf = cell * LABEL_SIZE, py = oy - cell * 0.5;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
