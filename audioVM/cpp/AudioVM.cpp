@@ -195,6 +195,7 @@ Processor::Processor()
     registerType("lfoRamp", make<LFORamp>(), "LFO ramping linearly from 0 to 1");
     registerType("vca", make<VCA>(), "Applies a control gain to an audio signal");
     registerType("saturation", make<Saturation>(), "Soft saturation of an audio signal");
+    registerType("hardClip", make<HardClip>(), "Hard clips a full-rate signal to [-1, 1] with anti-aliased kinks");
 }
 
 void Processor::setup(float samplerate, int numInputChannels, int numOutputChannels, int blockSize) {

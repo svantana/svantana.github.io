@@ -103,26 +103,28 @@ public:
     void process(Buffer *i, Buffer *o, int N) override {
         float note = i[NoteNumber].value();
         float hz = convertNoteToHz(note) + i[FreqHz].value();
-        float stepTrg = hz / mSamplerate, stepStep = 1 / mBlockSize;
+        float stepTrg = hz / mSamplerate;
         float fbTrg = i[Feedback].value();
         if (i[Reset].value() > 0.5f) {
             mPhase = mOutput = 0.f;
             mPhaseStep = stepTrg;
             mFeedback = fbTrg;
         }
-        float phase = mPhase, phaseStep = mPhaseStep;
+        float phase = mPhase, phaseStep = mPhaseStep, phaseStepStep = (stepTrg - phaseStep) / N;
         float feedback = mFeedback, fbStep = (fbTrg - feedback) / N;
+        float output = mOutput;
         
         float *fm = i[FMSource].data();
         for (int n = 0; n < N; n++) {
-            phaseStep += stepStep * (stepTrg - phaseStep);
+            phaseStep += phaseStepStep;
             phase += phaseStep - floorf(phase);
             feedback += fbStep;
-            o->data()[n] = mOutput = Fast::unitSin(phase + fm[n] + feedback * mOutput);
+            o->data()[n] = output = Fast::unitSin(phase + fm[n] + feedback * output);
         }
         mPhase = phase;
         mPhaseStep = phaseStep;
         mFeedback = feedback;
+        mOutput = output;
     }
 private:
     float mPhase = 0.f, mPhaseStep = 0.f, mOutput = 0.f, mFeedback = 0.f;
@@ -293,7 +295,7 @@ public:
     static const int MaxBlockSize = 32, MaxNumChannels = 2, MaxPulseSize = InterpTab::KernelSize, MaxNumOscillators = 16, NumOscParts = 2;
     Voice() {
         memset(m_params, 0, sizeof(m_params));
-        resetVoiceSoft(1.f);
+        resetVoiceSoft(0);
     }
     ~Voice() {}
     
@@ -309,6 +311,11 @@ public:
     
     struct Osc {
         enum ParamId {Frequency, Amp, NumParams};
+        Osc() {
+            static unsigned int seed = 1234;
+            mOscPhase = Random::rand(seed);
+            mSyncPhase = Random::rand(seed);
+        }
         void soft_reset(float reset_amount) {
             mOscPhase *= 1-reset_amount;
             mSyncPhase *= 1-reset_amount;
