@@ -7,89 +7,163 @@
 <style>
   :root {
     --bg: #f4f1ea;
-    --panel: #fffdf8;
     --ink: #22201c;
     --muted: #8a8478;
-    --line: #ddd6c8;
-    --accent: #22201c;
     box-sizing: border-box;
   }
   * { box-sizing: inherit; }
   html, body { height: 100%; }
   body {
     margin: 0;
+    height: 100dvh;
+    overflow: hidden;
     background: var(--bg);
     color: var(--ink);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     display: grid;
-    grid-template-columns: 340px 1fr;
+    grid-template-columns: minmax(0, 36vw) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
 
-  /* ---- left: asset groups ---- */
+  /* ---- left: asset groups (scales to fit, never scrolls) ---- */
   #picker {
-    overflow-y: auto;
-    height: 100vh;
-    background: var(--panel);
-    border-right: 1px solid var(--line);
-    padding: 20px 18px 40px;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+    padding: clamp(6px, 1.8vmin, 20px);
+    display: flex;
+    flex-direction: column;
     user-select: none;
     -webkit-user-select: none;
   }
-  #picker h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .02em; }
-  #picker .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 22px; }
-  .group { margin-bottom: 26px; }
-  .group h2 {
-    font-size: 13px; text-transform: uppercase; letter-spacing: .12em;
-    margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline;
+  #picker h1 {
+    flex: none;
+    font-size: clamp(13px, 2.6vmin, 22px);
+    margin: 0;
+    letter-spacing: .02em;
   }
-  .group h2 .current { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 12px; }
-  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  #picker .hint {
+    flex: none;
+    font-size: clamp(9px, 1.6vmin, 13px);
+    color: var(--muted);
+    margin: clamp(2px, .6vmin, 6px) 0 clamp(6px, 1.6vmin, 18px);
+  }
+  #groups {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(6px, 1.8vmin, 22px);
+  }
+  .group {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .group h2 {
+    flex: none;
+    font-size: clamp(9px, 1.8vmin, 14px);
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    margin: 0 0 clamp(4px, 1vmin, 10px);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .group h2 .current { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; font-size: clamp(8px, 1.5vmin, 12px); }
+  .thumbs {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
+    gap: clamp(4px, 1.2vmin, 10px);
+  }
   .thumb {
+    position: relative;
     appearance: none;
     padding: 0;
+    border: 0;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    justify-self: center;
     aspect-ratio: 1;
-    border: 2px solid var(--line);
-    border-radius: 8px;
-    background: #fff repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
+    max-width: 100%;
+    background: var(--bg);
     cursor: pointer;
     overflow: hidden;
     outline: none;
+    opacity: .45;
   }
-  .thumb img { width: 100%; height: 100%; display: block; pointer-events: none; draggable: false; }
-  .thumb:hover, .thumb:focus-visible { border-color: var(--muted); }
-  .thumb.previewing { border-color: var(--muted); border-style: dashed; }
-  .thumb.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-  .thumb.selected.previewing { border-style: solid; }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+    draggable: false;
+  }
+  .thumb:hover, .thumb:focus-visible { opacity: .8; }
+  .thumb.previewing { opacity: .85; }
+  .thumb.previewing::after {
+    content: "";
+    position: absolute;
+    right: 7%;
+    bottom: 7%;
+    width: 13%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .thumb.selected { opacity: 1; }
+  .thumb.selected.previewing::after { background: var(--ink); }
+  .thumb.selected::after {
+    content: "";
+    position: absolute;
+    right: 7%;
+    bottom: 7%;
+    width: 13%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--ink);
+  }
 
-  /* ---- right: character ---- */
+  /* ---- right: character (same background, sized to fit) ---- */
   #stage-wrap {
-    height: 100vh;
-    display: flex; align-items: center; justify-content: center;
-    padding: 24px;
+    height: 100dvh;
+    min-height: 0;
     overflow: hidden;
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(6px, 2vmin, 24px);
   }
   #stage {
     position: relative;
-    width: min(100%, calc(100vh - 48px));
+    height: 100%;
+    max-width: 100%;
     aspect-ratio: 1;
-    background: #fff;
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    background: var(--bg);
     overflow: hidden;
   }
   #stage img.layer {
     position: absolute; inset: 0;
     width: 100%; height: 100%;
+    object-fit: contain;
     display: block;
     pointer-events: none;
     user-select: none;
   }
 
   @media (max-width: 640px) {
-    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-    #picker { height: auto; max-height: 45vh; border-right: none; border-bottom: 1px solid var(--line); }
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 45%) minmax(0, 55%); }
+    #picker { height: auto; }
     #stage-wrap { height: auto; }
-    #stage { width: min(100%, 60vh); }
+    #stage { width: min(100%, calc(55dvh - 24px)); height: auto; }
   }
 </style>
 </head>
@@ -174,6 +248,8 @@
 
     const thumbs = document.createElement("div");
     thumbs.className = "thumbs";
+    // Rows needed at 4 across, so the grid can divide its height evenly and fit.
+    thumbs.style.setProperty("--rows", Math.ceil(group.count / 4));
     buttons[group.name] = [];
 
     for (let i = 0; i < group.count; i++) {
