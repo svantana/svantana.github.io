@@ -12,7 +12,7 @@
     box-sizing: border-box;
   }
   * { box-sizing: inherit; }
-  html, body { height: 100%; }
+  html, body { height: 100%; overflow: hidden; }
   body {
     margin: 0;
     height: 100dvh;
@@ -65,13 +65,16 @@
 
   .thumbs {
     --tgap: 8px;   /* fixed distance between thumbnails, at any window size */
-    container-type: size;   /* lets thumbs be sized in cqw/cqh so they stay square */
     flex: 1 1 0;
     min-height: 0;
+    /* Tracks are exactly --tsize (set from measured size in JS): no 1fr
+       cells, so thumbnails pack with precisely --tgap between their edges. */
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
+    grid-template-columns: repeat(4, var(--tsize, 0px));
+    grid-template-rows: repeat(var(--rows, 2), var(--tsize, 0px));
     gap: var(--tgap);
+    justify-content: start;
+    align-content: start;
   }
   .thumb {
     position: relative;
@@ -80,13 +83,10 @@
     border: 0;
     min-width: 0;
     min-height: 0;
-    /* Always square: side is the smaller of the cell width / cell height,
-       so it shrinks to fit whichever dimension is limiting. */
-    width: min(calc((100cqw - 3 * var(--tgap)) / 4), calc((100cqh - (var(--rows, 2) - 1) * var(--tgap)) / var(--rows, 2)));
-    height: auto;
+    /* Always square, exactly the track size (--tsize, set in JS). */
+    width: var(--tsize, 0px);
+    height: var(--tsize, 0px);
     aspect-ratio: 1;
-    justify-self: center;
-    align-self: center;
     background: rgba(255, 255, 255, .65);
     border-radius: clamp(6px, 1.5vmin, 14px);
     cursor: pointer;
@@ -261,8 +261,18 @@
 
     const thumbs = document.createElement("div");
     thumbs.className = "thumbs";
-    // Rows needed at 4 across, so the grid can divide its height evenly and fit.
-    thumbs.style.setProperty("--rows", Math.ceil(group.count / 4));
+    // Rows needed at 4 across. Thumbnail side = min(container width / 4,
+    // container height / rows), with the fixed 8px gap accounted for, so
+    // thumbs stay square, 4 across, exactly 8px apart, and always fit.
+    const rows = Math.ceil(group.count / 4);
+    thumbs.style.setProperty("--rows", rows);
+    const fitThumbs = () => {
+      const w = thumbs.clientWidth, h = thumbs.clientHeight;
+      if (!w || !h) return;
+      const size = Math.min((w - 3 * 8) / 4, (h - (rows - 1) * 8) / rows);
+      thumbs.style.setProperty("--tsize", Math.max(0, size) + "px");
+    };
+    new ResizeObserver(fitThumbs).observe(thumbs);
     buttons[group.name] = [];
 
     for (let i = 0; i < group.count; i++) {
