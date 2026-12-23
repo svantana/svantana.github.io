@@ -27,6 +27,8 @@
 
   /* ---- left: asset groups (scales to fit, never scrolls) ---- */
   #picker {
+    position: relative;
+    z-index: 2;   /* character stage flows behind the picker */
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
@@ -62,12 +64,14 @@
   }
 
   .thumbs {
+    --tgap: clamp(4px, 1.2vmin, 10px);
+    container-type: size;   /* lets thumbs be sized in cqw/cqh so they stay square */
     flex: 1 1 0;
     min-height: 0;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
-    gap: clamp(4px, 1.2vmin, 10px);
+    gap: var(--tgap);
   }
   .thumb {
     position: relative;
@@ -76,8 +80,13 @@
     border: 0;
     min-width: 0;
     min-height: 0;
-    width: 100%;
-    height: 100%;
+    /* Always square: side is the smaller of the cell width / cell height,
+       so it shrinks to fit whichever dimension is limiting. */
+    width: min(calc((100cqw - 3 * var(--tgap)) / 4), calc((100cqh - (var(--rows, 2) - 1) * var(--tgap)) / var(--rows, 2)));
+    height: auto;
+    aspect-ratio: 1;
+    justify-self: center;
+    align-self: center;
     background: rgba(255, 255, 255, .65);
     border-radius: clamp(6px, 1.5vmin, 14px);
     cursor: pointer;
@@ -102,9 +111,11 @@
   /* ---- right: character (same background, sized to fit) ---- */
   #stage-wrap {
     --pad: clamp(6px, 2vmin, 24px);
+    position: relative;
+    z-index: 1;   /* below the picker, so overflow flows behind it */
     height: 100dvh;
     min-height: 0;
-    overflow: hidden;
+    overflow: visible;   /* stage may overflow left (behind picker) and right (off-window) */
     background: var(--bg);
     display: flex;
     align-items: flex-end;
@@ -113,11 +124,11 @@
   }
   #stage {
     position: relative;
-    /* Square, sized by whichever is smaller: wrap width or wrap height.
-       (Height is 100dvh minus the top padding; bottom padding is 0.) */
-    width: min(100%, calc(100dvh - var(--pad)));
-    max-width: 100%;
-    max-height: 100%;
+    /* Full-height square, never shrunk by the pane width: when the window
+       is narrow it overflows both sides — left behind the picker (z-index),
+       right outside the window (clipped by body's overflow: hidden). */
+    flex: none;
+    width: calc(100dvh - var(--pad));
     aspect-ratio: 1;
     background: var(--bg);
     overflow: hidden;
@@ -136,7 +147,7 @@
     body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 45%) minmax(0, 55%); }
     #picker { height: auto; }
     #stage-wrap { height: auto; }
-    #stage { width: min(100%, calc(55dvh - var(--pad))); height: auto; }
+    #stage { width: calc(55dvh - var(--pad)); height: auto; }
   }
 </style>
 </head>
