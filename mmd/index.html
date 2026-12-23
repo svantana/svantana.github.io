@@ -282,10 +282,11 @@
         <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
       </div>
       <div class="editor-footer ok" id="footer"><span class="footer-status" id="footerText">No errors.</span>
-        <select id="viewMode" class="view-select" title="Render material: standard / normal / toon / wireframe">
+        <select id="viewMode" class="view-select" title="Render material: standard / normal / toon / bayer / wireframe">
           <option value="standard">standard</option>
           <option value="normal">normal</option>
           <option value="toon">toon</option>
+          <option value="bayer">bayer</option>
           <option value="wireframe">wireframe</option>
         </select>
       </div>
@@ -305,7 +306,7 @@
            <b>surface</b>: z (height at which the surface plane is drawn, default 0; physics always uses z=0 as its boundary), material: { color, roughness, metalness, opacity }, texture: { pattern: grid|dots|checker|stripes, size (world units per tile, default 2), width (line/dot/stripe thickness in world units, default 0.06), offset: [x,y], color (grid lines), background (cells, defaults to the material color), enabled }<br/>
            <b>skybox</b>: enabled (default true), color (single flat color, default "#14161c"), circles: { count (default 5), color (default "#ffffff"), size (soft falloff radius in px, default 16), spread (scatter factor, default 1; 0 stacks all circles at the zenith), seed (layout seed, default 1337) }, radius (default 40), intensity (scales the skylight on PBR materials, default 1 — try 2–4 for a dark sky) — the texture also feeds scene.environment, so PBR materials reflect the sky<br/>
            <b>spotlight[]</b>: array of lights — x, y, z, color, intensity, shadowRadius (blur/softness, default 8), shadowBias, shadowNormalBias, shadowMapSize, castShadow (default true)<br/><br/>
-           <b>render</b>: material (standard|normal|toon|wireframe; overridden by the material dropdown), pixelRatio (0.5–2), shadows, shadowMapSize, softboxShadowCount (how many spotlights cast shadows), detailShadows, continuous, showFps<br/>
+           <b>render</b>: material (standard|normal|toon|bayer|wireframe; overridden by the material dropdown), bayerLevels (posterize levels per channel in bayer mode, default 4), bayerCell (pattern cell size in CSS px in bayer mode, default 2), pixelRatio (0.5–2), shadows, shadowMapSize, softboxShadowCount (how many spotlights cast shadows), detailShadows, continuous, showFps<br/>
            <b>physical material</b>: Any part material automatically becomes physical when using transmission / dispersion. For prismatic glass, use <code>{ color: "#dff6ff", roughness: 0.08, metalness: 0, transmission: 1, ior: 1.45, thickness: 0.35, dispersion: 0.15 }</code>. Keep opacity at 1 with transmission; use physical: true to opt in without a physical-only property.<br/>
            <b>physics</b>: enabled, dropHeight, tilt {x,y,z} (drop tilt in radians), restitution (bounciness 0–1), friction, gravity (vector {x,y,z} in m/s², or a scalar for the y component)<br/>
            <b>constants</b>: { name: value, ... } — any string value anywhere in the config that exactly matches a name is replaced with its value (any JSON type, any depth)<br/><br/>
@@ -395,7 +396,7 @@ const viewSelect = document.getElementById('viewMode');
 const configSelect = document.getElementById('configSelect');
 const app = document.getElementById('app');
 const editorToggle = document.getElementById('editorToggle');
-const renderMaterials = ['standard', 'normal', 'toon', 'wireframe'];
+const renderMaterials = ['standard', 'normal', 'toon', 'bayer', 'wireframe'];
 let materialDropdownOverridden = false;
 
 /* ---------- Collapsible editor ---------- */
@@ -594,7 +595,7 @@ editorPanel.addEventListener('touchstart', startResize, { passive: false });
 window.addEventListener('touchmove', handleResize, { passive: false });
 window.addEventListener('touchend', stopResize);
 
-/* ---------- render material (standard / normal / toon / wireframe) ---------- */
+/* ---------- render material (standard / normal / toon / bayer / wireframe) ---------- */
 function applyViewSelect(persist, fromUser = false){
   setViewMode(viewSelect.value, fromUser);
   if (persist) localStorage.setItem('mmd_view_mode', viewSelect.value);

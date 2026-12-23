@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ============================= Physics (cannon-es) ============================= */
@@ -82,6 +86,70 @@ const toonOutlineEffect = new OutlineEffect(renderer, {
   defaultAlpha: 0.8,
   defaultKeepAlive: true,
 });
+
+// Bayer dithered view: a post-process over the standard materials. The
+// scene renders as usual, OutputPass applies tone mapping / sRGB exactly
+// like a direct renderer.render(), then the Bayer pass posterizes each
+// channel to `uLevels` steps with a 4x4 ordered-dither threshold, so
+// gradients break into a stable screen-space ordered pattern instead of
+// banding. `uCell` is device pixels per pattern cell (min 1); the cell is
+// deliberately chunky (see `bayerCellSize`, in CSS pixels) so the ordered
+// pattern reads at a glance instead of looking like fine grain.
+let bayerCellSize = 2;
+const bayerPass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uLevels: { value: 4 },
+    uCell: { value: 1 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main(){
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float uLevels;
+    uniform float uCell;
+    varying vec2 vUv;
+
+    // Classic 4x4 Bayer matrix, values in [0, 1).
+    float bayer4(vec2 p){
+      vec2 ip = mod(floor(p), 4.0);
+      float x = ip.x;
+      float m = 0.0;
+      if (ip.y < 0.5)      m = (x < 0.5) ? 0.0  : (x < 1.5) ? 8.0  : (x < 2.5) ? 2.0  : 10.0;
+      else if (ip.y < 1.5) m = (x < 0.5) ? 12.0 : (x < 1.5) ? 4.0  : (x < 2.5) ? 14.0 : 6.0;
+      else if (ip.y < 2.5) m = (x < 0.5) ? 3.0  : (x < 1.5) ? 11.0 : (x < 2.5) ? 1.0  : 9.0;
+      else                 m = (x < 0.5) ? 15.0 : (x < 1.5) ? 7.0  : (x < 2.5) ? 13.0 : 5.0;
+      return (m + 0.5) / 16.0;
+    }
+
+    void main(){
+      vec4 texel = texture2D(tDiffuse, vUv);
+      float steps = max(uLevels - 1.0, 1.0);
+      float b = bayer4(gl_FragCoord.xy / max(uCell, 1.0));
+      vec3 c = floor(clamp(texel.rgb, 0.0, 1.0) * steps + b) / steps;
+      gl_FragColor = vec4(c, texel.a);
+    }
+  `,
+});
+const bayerComposer = new EffectComposer(renderer);
+bayerComposer.renderTarget1.samples = 4; // match the antialiased default framebuffer
+bayerComposer.renderTarget2.samples = 4;
+bayerComposer.addPass(new RenderPass(scene, gSceneCam));
+bayerComposer.addPass(new OutputPass());
+bayerComposer.addPass(bayerPass);
+
+function syncBayerSize(){
+  const w = host.clientWidth || 1, h = host.clientHeight || 1;
+  bayerComposer.setPixelRatio(renderer.getPixelRatio());
+  bayerComposer.setSize(w, h);
+  // Each pattern cell spans `bayerCellSize` CSS pixels, at any device pixel ratio.
+  bayerPass.uniforms.uCell.value = Math.max(1, renderer.getPixelRatio() * bayerCellSize);
+}
 
 // Lights are driven entirely by config.spotlight (an array). The pool grows
 // on demand and is reused across rebuilds.
@@ -1455,6 +1523,7 @@ function renderFrame(now){
     }
   }
   if (viewMode === 'toon') toonOutlineEffect.render(scene, gSceneCam);
+  else if (viewMode === 'bayer') bayerComposer.render();
   else renderer.render(scene, gSceneCam);
   if (!renderContinuously && physSettled) return;
   framesSinceFpsUpdate++;
@@ -1499,7 +1568,7 @@ function setRenderMode(continuous){
   }
 }
 
-const VIEW_MODES = ['standard', 'normal', 'toon', 'wireframe'];
+const VIEW_MODES = ['standard', 'normal', 'toon', 'bayer', 'wireframe'];
 
 function normalizeViewMode(mode){
   // Retain the former plural spelling for existing saved dropdown values.
@@ -1522,7 +1591,9 @@ function makeToonMaterial(source){
     depthWrite: source.depthWrite,
     vertexColors: source.vertexColors,
     fog: source.fog,
-    flatShading: source.flatShading,
+    // No flatShading here: MeshToonMaterial has no such property (passing it
+    // warns "'flatShading' is not a property of THREE.MeshToonMaterial").
+    // Faceting in toon mode is determined by the geometry normals alone.
     toneMapped: source.toneMapped,
   });
   if (source.emissive) toon.emissive.copy(source.emissive);
@@ -1540,7 +1611,9 @@ function applyViewMode(){
   }
   rig.traverse(object => {
     if (!object.isMesh || !object.material) return;
-    if (viewMode === 'standard'){
+    // 'bayer' swaps no materials: it dithers the standard render, so it
+    // restores the originals exactly like 'standard' does.
+    if (viewMode === 'standard' || viewMode === 'bayer'){
       if (object.userData.savedMaterial){
         object.material = object.userData.savedMaterial;
         delete object.userData.savedMaterial;
@@ -1613,6 +1686,9 @@ function build(config){
   const detailShadows = render.detailShadows === true;
   const continuousRendering = render.continuous === true;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatio));
+  bayerPass.uniforms.uLevels.value = Math.max(2, Math.min(32, num(render.bayerLevels, 4)));
+  bayerCellSize = Math.max(1, Math.min(8, num(render.bayerCell, 2)));
+  syncBayerSize();
   renderer.shadowMap.enabled = shadowsEnabled;
   fps.style.display = render.showFps === false ? 'none' : '';
   setRenderMode(continuousRendering);
@@ -1883,6 +1959,7 @@ function build(config){
 function resize(){
   const w = host.clientWidth, h = host.clientHeight;
   renderer.setSize(w, h, false);
+  syncBayerSize();
   gSceneCam.aspect = w / h;
   gSceneCam.updateProjectionMatrix();
   scheduleRender();
