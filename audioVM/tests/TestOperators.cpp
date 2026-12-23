@@ -253,9 +253,16 @@ double testOperator(const OperatorDefinition& definition, std::mt19937& random, 
     std::uniform_real_distribution<float> signal(0.1f, 2.f);
     // Operators with no observable output (including structural markers) are
     // still exercised above; a non-zero assertion only applies when a graph
-    // can expose a signal through audioOut.
-    bool hasSignal = outputId < 0 || definition.name == "buffer";
-    for (int block = 0; block < kValidationBlocks; ++block) {
+    // can expose a signal through audioOut.  Pitch tracking may legitimately
+    // report an unvoiced zero for white noise and has no crossings to learn
+    // from in the short validation pass.
+    bool hasSignal = outputId < 0 || definition.name == "buffer" ||
+                     definition.name == "pitchTrack";
+    // PitchShift is a delayed overlap-add effect; run long enough to fill its
+    // lookahead before checking for a non-zero signal.
+    const int validationBlocks = definition.name == "pitchShift"
+        ? 128 : kValidationBlocks;
+    for (int block = 0; block < validationBlocks; ++block) {
         for (auto& channel : input)
             for (float& sample : channel) sample = signal(random);
         processor.process(inputPointers.data(), outputPointers.data(), kBlockSize);

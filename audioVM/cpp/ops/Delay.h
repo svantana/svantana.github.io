@@ -3,6 +3,9 @@
 #include "../Operator.h"
 #include "../utils/InterpTab.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace AudioVM;
 
 static inline float lerp(float a, float b, float p) {
@@ -14,7 +17,7 @@ public:
     static const int MaxBlockSize = 64;
     void setup(int size, bool roundUp = true);
     void reset();
-    int getLength() { return (int)mBuf.size() - Pad; }
+    int getLength() const { return (int)mBuf.size() - Pad; }
     
     static const int PosBits = 16;
     using PosType = long long;
@@ -28,7 +31,22 @@ public:
     } mReader; // default reader
     
     float getLag(Reader &R);
-    void setLag(Reader &R, float lag);
+    void setLag(Reader &R, float lag) const;
+
+    // Fixed-speed reading through the shared interpolator, bypassing the
+    // lag/speed servo and spectral filter used by read().
+    inline float readRawSample(Reader &R) const { return interpolate(R, getLength()); }
+    void readRaw(float *dst, int N, Reader &R) const {
+        const int bufSize = getLength();
+        for (int i = 0; i < N; i++) dst[i] = interpolate(R, bufSize);
+    }
+    inline float sampleAtLag(int lag) const {
+        const int len = getLength();
+        if (len == 0) return 0.f;
+        int idx = (mWritePos - lag % len) % len;
+        if (idx < 0) idx += len;
+        return mBuf[idx];
+    }
     
     struct FilterDesign {
         FilterDesign(float lo=1, float hi=0, float freq=.5f) { ampLo=lo; ampHi=hi; frequency=freq; }
@@ -53,14 +71,18 @@ private:
     static PosType samplesToPos(float samples) {
         return (PosType)floorf(samples * (float)PosOne + .5f);
     }
-    inline float readSample(Reader &R, const Reader &S, int bufSize) const {
+    inline float interpolate(Reader &R, int bufSize) const {
         const PosType kSubSize = PosType(bufSize) << PosBits;
         constexpr PosType kTabMask = (1<<InterpTab::Bits)-1;
         float read = InterpTab::lookup(&mBuf[R.pos>>PosBits], (R.pos>>(PosBits-InterpTab::Bits)) & kTabMask);
-        R.s1 += R.ai * (read - R.s1);
-        float output = R.b0 * read + R.b1 * R.s1;
         R.pos += R.speed;
         R.pos -= kSubSize * (R.pos>=kSubSize);
+        return read;
+    }
+    inline float readSample(Reader &R, const Reader &S, int bufSize) const {
+        float read = interpolate(R, bufSize);
+        R.s1 += R.ai * (read - R.s1);
+        float output = R.b0 * read + R.b1 * R.s1;
         R.speed += S.speed;
         R.ai += S.ai;
         R.b0 += S.b0;
@@ -143,7 +165,7 @@ float FilterDelay::getLag(Reader &R) {
     const PosType writePos = PosType(mWritePos) << PosBits;
     return (float)(writePos - R.pos + lenPos * (writePos < R.pos)) / (float)PosOne - TabLag;
 }
-void FilterDelay::setLag(Reader &R, float lag) {
+void FilterDelay::setLag(Reader &R, float lag) const {
     const float target = lag + TabLag;
     R.pos = samplesToPos(mWritePos - target + getLength() * (mWritePos < target));
 }
@@ -620,5 +642,319 @@ public:
 
 private:
     std::shared_ptr<FilterDelay> mState;
+};
+
+// PitchShift overlaps Hann-windowed grains read from a ring buffer.  When
+// f0 is connected the grains are placed on pitch marks (PSOLA) so pitch and
+// formants are independent: pitch is the frequency ratio and formant is the
+// grain read speed.  Without f0 it falls back to fixed-hop overlap-add where
+// pitch * formant sets the grain read speed; source centers advance at that
+// speed and reset to phase-matched positions near the target delay.  A fixed
+// lookahead in the ring keeps every grain read causal.
+class PitchShift : public Operator {
+public:
+    enum In { Input, Pitch, F0, Formant, NumInputs };
+    enum Out { Output, NumOutputs };
+
+    int getNumPorts(Port::Dir dir) override {
+        return dir == Port::In ? NumInputs : NumOutputs;
+    }
+    std::string getPortName(Port::Dir dir, int index) override {
+        static constexpr cStr inputs[] = {"input", "pitch", "f0", "formant"};
+        static constexpr cStr outputs[] = {"output"};
+        return dir == Port::In ? inputs[index] : outputs[index];
+    }
+    Port::Rate getPortRate(Port::Dir dir, int index) override {
+        if (dir == Port::Out || index == Input) return Port::Full;
+        return Port::Block;
+    }
+
+    void init(const std::vector<Buffer>& inputs) override {
+        mUsePsola = inputs.size() > F0 && inputs[F0].hasData();
+        const double sr = static_cast<double>(mSamplerate);
+        mOlaHalf = std::max(32.0, std::round(0.01 * sr));
+        mLatency = std::ceil(mUsePsola ? 0.04 * sr : 0.05 * sr);
+        mOlaMaxDrift = mUsePsola ? 0.0 : 0.5 * mLatency;
+        // Cover the largest OLA read-speed drift and the PSOLA pitch-mark
+        // quantization error plus the interpolation kernel tail.
+        const double maxLag = mLatency +
+            std::max(3.0 * mOlaHalf, 0.019 * sr) + mOlaMaxDrift + 8.0;
+        int ringSize = 1;
+        while (ringSize < static_cast<int>(std::ceil(maxLag))) ringSize <<= 1;
+        mDelay.setup(ringSize, false);
+        reset();
+    }
+
+    void reset() override {
+        mDelay.reset();
+        mClock = 0;
+        mWriteHead = 0;
+        mNextGrainStart = 0.0;
+        mNumGrains = 0;
+        mOlaInitialized = false;
+        mOlaCenter = 0.0;
+        mControlsInit = false;
+        mPitch = mFormant = 1.f;
+        mF0 = 220.f;
+    }
+
+    void process(Buffer* ins, Buffer* outs, int N) override {
+        if (mDelay.getLength() == 0) throw std::runtime_error("pitchShift was not configured");
+        const int numSamples = std::min(N, ins[Input].numSamples);
+        if (numSamples <= 0) return;
+        const float* src = ins[Input].data();
+        float* dst = outs[Output].data();
+        const double sr = static_cast<double>(mSamplerate);
+
+        const float pitchTarget = std::clamp(ins[Pitch].valueOrDefault(1.f),
+                                             kMinPitch, kMaxPitch);
+        const float formantTarget = std::clamp(ins[Formant].valueOrDefault(1.f),
+                                               kMinFormant, kMaxFormant);
+        float f0Target = mF0;
+        if (mUsePsola) {
+            const float f0 = ins[F0].value();
+            if (std::isfinite(f0) && f0 > 0.f) {
+                f0Target = std::clamp(f0, kMinF0, kMaxF0);
+            }
+        }
+        if (!mControlsInit) {
+            mPitch = pitchTarget;
+            mFormant = formantTarget;
+            mF0 = f0Target;
+            mControlsInit = true;
+        }
+        const float pitchStep = (pitchTarget - mPitch) / numSamples;
+        const float formantStep = (formantTarget - mFormant) / numSamples;
+        const float f0Step = (f0Target - mF0) / numSamples;
+
+        const long long blockStart = mClock;
+        const long long blockEnd = blockStart + numSamples;
+        mDelay.write(src, numSamples);
+        mWriteHead = blockEnd;
+        if (static_cast<int>(mScratch.size()) < numSamples) mScratch.resize(numSamples);
+        std::fill(dst, dst + numSamples, 0.f);
+
+        // Spawn grains whose first output sample falls in this block. Control
+        // ramps are evaluated per sample so mid-block spawns see the same values
+        // as the old per-sample loop.
+        float pitchAt = mPitch, formantAt = mFormant, f0At = mF0;
+        for (int n = 0; n < numSamples; ++n) {
+            const double t = static_cast<double>(blockStart + n);
+            int spawned = 0;
+            while (mNextGrainStart <= t && spawned < kMaxGrains) {
+                const double startTime = mNextGrainStart;
+                double step, windowLength, speed;
+                if (mUsePsola) {
+                    const double Ta = sr / static_cast<double>(f0At);
+                    const double Ts = Ta / static_cast<double>(pitchAt);
+                    speed = static_cast<double>(formantAt);
+                    step = Ts;
+                    windowLength = 2.0 * std::min(Ta / speed, Ts);
+                } else {
+                    windowLength = 2.0 * mOlaHalf;
+                    step = mOlaHalf;
+                    speed = std::clamp(static_cast<double>(pitchAt) * formantAt,
+                                       static_cast<double>(kMinOlaSpeed),
+                                       static_cast<double>(kMaxOlaSpeed));
+                }
+                mNextGrainStart += step;
+                if (mNextGrainStart <= startTime) mNextGrainStart = startTime + 1.0;
+                ++spawned;
+
+                const double age = t - startTime;
+                const double center = startTime + 0.5 * windowLength;
+                const double dt = t - center;
+                double srcPos;
+                if (mUsePsola) {
+                    if (age < 0.0 || age >= windowLength ||
+                        mNumGrains >= kMaxGrains) {
+                        continue;
+                    }
+                    const double Ta = sr / static_cast<double>(f0At);
+                    const double mark = findPitchMark(center - mLatency, Ta, t);
+                    srcPos = mark + speed * dt;
+                } else {
+                    // Keep grain source centers phase-coherent by advancing them
+                    // at the grain read speed rather than at the output hop rate.
+                    // The delay drifts until it reaches the latency window bound,
+                    // where the new grain jumps back to a phase-matched source
+                    // position near the target delay and crossfades in.
+                    const double target = center - mLatency;
+                    const double maxPosDrift = std::max(0.0,
+                        mLatency - std::abs(speed - 1.0) * mOlaHalf - 8.0);
+                    if (!mOlaInitialized) {
+                        mOlaCenter = target;
+                        mOlaInitialized = true;
+                    } else if (mOlaCenter - target > maxPosDrift ||
+                               target - mOlaCenter > mOlaMaxDrift) {
+                        mOlaCenter = alignOlaCenter(target, speed, maxPosDrift, t);
+                    }
+                    srcPos = mOlaCenter + speed * dt;
+                    mOlaCenter += speed * step;
+                    if (age < 0.0 || age >= windowLength ||
+                        mNumGrains >= kMaxGrains) {
+                        continue;
+                    }
+                }
+                Grain& g = mGrains[mNumGrains++];
+                g.startTime = startTime;
+                g.phaseInc = 1.0 / windowLength;
+                setReaderAt(g.reader, srcPos, speed);
+            }
+            if (spawned >= kMaxGrains) mNextGrainStart = t + 1.0;
+            pitchAt += pitchStep;
+            formantAt += formantStep;
+            f0At += f0Step;
+        }
+        mPitch = pitchTarget;
+        mFormant = formantTarget;
+        mF0 = f0Target;
+
+        // Render each active grain in one contiguous read for this block. The
+        // read length is the remaining grain overlap, not the host block size.
+        int writeIndex = 0;
+        for (int i = 0; i < mNumGrains; ++i) {
+            Grain& g = mGrains[i];
+            const long long first = std::max(blockStart,
+                static_cast<long long>(std::ceil(g.startTime)));
+            const int offset = static_cast<int>(first - blockStart);
+            if (offset >= numSamples) continue;
+            double phase = (static_cast<double>(first) - g.startTime) * g.phaseInc;
+            if (phase < 0.0) phase = 0.0;
+            if (phase >= 1.0) continue;
+            const int count = numSamples - offset;
+            mDelay.readRaw(mScratch.data(), count, g.reader);
+            int iSample = 0;
+            for (; iSample < count && phase < 1.0; ++iSample, phase += g.phaseInc) {
+                const float s = std::sin(static_cast<float>(kPi * phase));
+                dst[offset + iSample] += (s * s) * mScratch[iSample];
+            }
+            if (phase < 1.0) mGrains[writeIndex++] = g;
+        }
+        mNumGrains = writeIndex;
+        mClock = blockEnd;
+    }
+
+private:
+    struct Grain {
+        double startTime = 0.0;
+        double phaseInc = 0.0;
+        FilterDelay::Reader reader;
+    };
+    void setReaderAt(FilterDelay::Reader &R, double pos, double speed) const {
+        R.reset();
+        R.speed = static_cast<FilterDelay::PosType>(std::llround(speed * FilterDelay::PosOne));
+        const int len = mDelay.getLength();
+        double lag = static_cast<double>(mWriteHead) - pos;
+        lag -= static_cast<double>(len) * std::floor(lag / static_cast<double>(len));
+        if (lag > static_cast<double>(len) - 1e-3) lag = static_cast<double>(len) - 1e-3;
+        mDelay.setLag(R, static_cast<float>(lag));
+    }
+    static constexpr int kMaxGrains = 12;
+    static constexpr double kPi = 3.14159265358979323846;
+    static constexpr float kMinF0 = 80.f;
+    static constexpr float kMaxF0 = 800.f;
+    static constexpr float kMinPitch = 0.5f;
+    static constexpr float kMaxPitch = 4.f;
+    static constexpr float kMinFormant = 0.25f;
+    static constexpr float kMaxFormant = 2.f;
+    static constexpr float kMinOlaSpeed = 0.25f;
+    static constexpr float kMaxOlaSpeed = 4.f;
+
+    // Pick a source center near the target delay whose waveform matches the
+    // currently coherent read stream, so a drift reset crossfades phases
+    // continuously for periodic input.
+    double alignOlaCenter(double target, double speed, double maxPosDrift, double now) const {
+        const double oldPos = mOlaCenter - speed * mOlaHalf;
+        const double maxPos = now - 2.0;
+        const int corrLength = 8;
+        const auto valid = [&](double pos) {
+            return pos >= static_cast<double>(corrLength + 1) && pos <= maxPos;
+        };
+        if (!valid(oldPos)) return target;
+        float oldValues[corrLength + 1];
+        FilterDelay::Reader oldReader;
+        setReaderAt(oldReader, oldPos - corrLength, 1.0);
+        for (int n = 0; n <= corrLength; ++n)
+            oldValues[n] = mDelay.readRawSample(oldReader);
+        const auto evaluate = [&](double cand) {
+            const double candPos = cand - speed * mOlaHalf;
+            if (!valid(candPos)) return 1e30;
+            FilterDelay::Reader candReader;
+            setReaderAt(candReader, candPos - corrLength, 1.0);
+            double error = 0.0;
+            for (int n = 0; n <= corrLength; ++n) {
+                const double d = oldValues[n] - mDelay.readRawSample(candReader);
+                error += d * d;
+            }
+            return error;
+        };
+        double best = target;
+        double bestError = evaluate(best);
+        if (bestError >= 1e29) return target;
+        const long long lo = static_cast<long long>(std::ceil(target - mOlaMaxDrift));
+        const long long hi = static_cast<long long>(std::floor(target + maxPosDrift));
+        for (long long c = lo; c <= hi; ++c) {
+            const double cand = static_cast<double>(c);
+            if (cand == target) continue;
+            const double error = evaluate(cand);
+            if (error < bestError) {
+                bestError = error;
+                best = cand;
+            }
+        }
+        return best;
+    }
+
+    // Snap a synthesis grain's analysis instant to the nearest rising zero
+    // crossing in the delay line.  Locking every grain to the same waveform
+    // phase keeps overlapping grains coherent and avoids a phase-dependent DC
+    // offset.
+    double findPitchMark(double target, double Ta, double now) const {
+        const double half = 0.5 * Ta;
+        const long long lo = static_cast<long long>(std::floor(std::max(0.0, target - half)));
+        const long long hi = static_cast<long long>(
+            std::ceil(std::min(now, target + half)));
+        double best = target;
+        double bestDist = half;
+        bool found = false;
+        for (long long k = lo; k + 1 <= hi; ++k) {
+            const float a = rawSampleAt(k);
+            const float b = rawSampleAt(k + 1);
+            if (a <= 0.f && b > 0.f) {
+                const double crossing = static_cast<double>(k) +
+                    static_cast<double>(-a) / static_cast<double>(b - a);
+                const double dist = std::abs(crossing - target);
+                if (dist <= bestDist) {
+                    bestDist = dist;
+                    best = crossing;
+                    found = true;
+                }
+            }
+        }
+        return found ? best : target;
+    }
+
+    inline float rawSampleAt(long long sample) const {
+        const long long lag = mWriteHead - sample;
+        if (lag < 1 || lag > mDelay.getLength()) return 0.f;
+        return mDelay.sampleAtLag(static_cast<int>(lag));
+    }
+
+    FilterDelay mDelay;
+    std::vector<float> mScratch;
+    long long mClock = 0;
+    long long mWriteHead = 0;
+    double mLatency = 0.0;
+    double mOlaHalf = 0.0;
+    double mOlaMaxDrift = 0.0;
+    double mOlaCenter = 0.0;
+    double mNextGrainStart = 0.0;
+    Grain mGrains[kMaxGrains];
+    int mNumGrains = 0;
+    bool mUsePsola = false;
+    bool mOlaInitialized = false;
+    bool mControlsInit = false;
+    float mPitch = 1.f, mFormant = 1.f, mF0 = 220.f;
 };
 

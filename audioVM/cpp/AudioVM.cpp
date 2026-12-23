@@ -19,6 +19,7 @@
 #include "ops/Delay.h"
 #include "ops/Shapers.h"
 #include "ops/Special.h"
+#include "ops/Analysis.h"
 
 using namespace AudioVM;
 
@@ -126,6 +127,7 @@ Processor::Processor()
     registerType("voiceKill", make<VoiceKill>(), "Retires a voice after a condition remains true for a duration.");
     registerType("voicePriority", make<VoicePriority>(), "Sets the current voice's steal priority; a value at or below zero retires the voice.");
     registerType("meanSquare", make<MeanSquare>(), "Calculates the mean squared signal level for each block.");
+    registerType("pitchTrack", make<PitchTrack>(), "Tracks the fundamental frequency and salience of a full-rate signal using zero-crossing intervals.");
     registerType("ifStart", make<IfStart>(), "Begins a conditionally processed region with an optional release timeout.");
     registerType("ifEnd", make<IfEnd>(), "Ends a conditionally processed region.");
     registerType("control", make<Control>(), "Exposes a block-rate value as a user-adjustable control.");
@@ -142,6 +144,7 @@ Processor::Processor()
     registerType("sample-delay", make<SampleDelay>(), "Delays a full-rate signal by a whole number of samples, crossfading between lags over the optional fade time.");
     registerType("allpass", make<Allpass>(), "Applies a filtered, modulated allpass delay to a full-rate signal.");
     registerType("combfilter", make<CombFilter>(), "Applies a filtered, modulated feedback comb filter to a full-rate signal.");
+    registerType("pitchShift", make<PitchShift>(), "Pitch-shifts a full-rate signal with overlap-add; uses PSOLA when f0 is connected, pitch is a frequency ratio, and formant sets the grain read speed.");
     registerType("delayWrite", make<DelayWrite>(), "Writes a full-rate signal to a delay line opened by delay.");
     registerType("iadd", make<InplaceBinaryOp<Add>>(), "Adds a value into a writable buffer in place.");
     registerType("isub", make<InplaceBinaryOp<Sub>>(), "Subtracts a value from a writable buffer in place.");
