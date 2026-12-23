@@ -162,7 +162,7 @@
   </main>
 
 <script>
-  // Draw order. File prefix is the lowercase group name: assets/<prefix><n>.png
+  // Draw order. File prefix is the lowercase group name: assets/<prefix><n>.webp
   const GROUPS = [
     { name: "Skin",    count: 8  },
     { name: "Hair",    count: 10 },
@@ -171,7 +171,7 @@
     { name: "Extra",   count: 8  },
   ];
 
-  const src = (group, i) => `assets/${group.name.toLowerCase()}${i}.png`;
+  const src = (group, i) => `assets/${group.name.toLowerCase()}${i}.webp`;
 
   const committed = {};               // group name -> index (single-select groups)
   const layers = {};                  // group name -> <img> in the stage (single-select groups)
