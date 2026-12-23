@@ -107,17 +107,8 @@
   }
   .thumb:hover img, .thumb:focus-visible img { opacity: .8; }
   .thumb.previewing img { opacity: .85; }
-  .thumb.previewing::after {
-    content: "";
-    position: absolute;
-    right: 7%;
-    bottom: 7%;
-    width: 13%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: var(--muted);
-  }
-  .thumb.selected { outline: clamp(2px, .5vmin, 4px) solid #d92b2b; outline-offset: 1px; }
+  .thumb.previewing { outline: clamp(1px, .35vmin, 2.5px) solid var(--muted); outline-offset: 1px; }
+  .thumb.selected { outline: clamp(1px, .35vmin, 2.5px) solid #d92b2b; outline-offset: 1px; }
   .thumb.selected img { opacity: 1; }
 
   /* ---- right: character (same background, sized to fit) ---- */
