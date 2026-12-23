@@ -72,7 +72,7 @@
     justify-content: space-between;
     align-items: baseline;
   }
-  .group h2 .current { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; font-size: clamp(8px, 1.5vmin, 12px); }
+
   .thumbs {
     flex: 1 1 0;
     min-height: 0;
@@ -88,15 +88,13 @@
     border: 0;
     min-width: 0;
     min-height: 0;
+    width: 100%;
     height: 100%;
-    justify-self: center;
-    aspect-ratio: 1;
-    max-width: 100%;
-    background: var(--bg);
+    background: rgba(255, 255, 255, .65);
+    border-radius: clamp(6px, 1.5vmin, 14px);
     cursor: pointer;
     overflow: hidden;
     outline: none;
-    opacity: .45;
   }
   .thumb img {
     width: 100%;
@@ -105,9 +103,10 @@
     display: block;
     pointer-events: none;
     draggable: false;
+    opacity: .45;
   }
-  .thumb:hover, .thumb:focus-visible { opacity: .8; }
-  .thumb.previewing { opacity: .85; }
+  .thumb:hover img, .thumb:focus-visible img { opacity: .8; }
+  .thumb.previewing img { opacity: .85; }
   .thumb.previewing::after {
     content: "";
     position: absolute;
@@ -118,18 +117,8 @@
     border-radius: 50%;
     background: var(--muted);
   }
-  .thumb.selected { opacity: 1; }
-  .thumb.selected.previewing::after { background: var(--ink); }
-  .thumb.selected::after {
-    content: "";
-    position: absolute;
-    right: 7%;
-    bottom: 7%;
-    width: 13%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: var(--ink);
-  }
+  .thumb.selected { outline: clamp(2px, .5vmin, 4px) solid #d92b2b; outline-offset: 1px; }
+  .thumb.selected img { opacity: 1; }
 
   /* ---- right: character (same background, sized to fit) ---- */
   #stage-wrap {
@@ -138,9 +127,9 @@
     overflow: hidden;
     background: var(--bg);
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: center;
-    padding: clamp(6px, 2vmin, 24px);
+    padding: clamp(6px, 2vmin, 24px) clamp(6px, 2vmin, 24px) 0;
   }
   #stage {
     position: relative;
@@ -194,7 +183,6 @@
   const committed = {};               // group name -> index
   const layers = {};                  // group name -> <img> in the stage
   const buttons = {};                 // group name -> [thumb buttons]
-  const currents = {};                // group name -> "current" label element
   let preview = null;                 // { group, index } while hovering, else null
 
   // Preload everything so hover previews swap instantly, with no flicker.
@@ -212,10 +200,6 @@
       btn.classList.toggle("previewing", !!preview && preview.group === group && preview.index === i);
       btn.setAttribute("aria-pressed", i === committed[group] ? "true" : "false");
     });
-    currents[group].textContent =
-      (preview && preview.group === group && preview.index !== committed[group])
-        ? `${preview.index} (preview)`
-        : `${committed[group]}`;
   }
 
   function commit(group, index) {
@@ -239,12 +223,7 @@
     section.className = "group";
 
     const heading = document.createElement("h2");
-    const title = document.createElement("span");
-    title.textContent = group.name;
-    const current = document.createElement("span");
-    current.className = "current";
-    heading.append(title, current);
-    currents[group.name] = current;
+    heading.textContent = group.name;
 
     const thumbs = document.createElement("div");
     thumbs.className = "thumbs";
