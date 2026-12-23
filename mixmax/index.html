@@ -122,6 +122,7 @@
 
   /* ---- right: character (same background, sized to fit) ---- */
   #stage-wrap {
+    --pad: clamp(6px, 2vmin, 24px);
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
@@ -129,12 +130,15 @@
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    padding: clamp(6px, 2vmin, 24px) clamp(6px, 2vmin, 24px) 0;
+    padding: var(--pad) var(--pad) 0;
   }
   #stage {
     position: relative;
-    height: 100%;
+    /* Square, sized by whichever is smaller: wrap width or wrap height.
+       (Height is 100dvh minus the top padding; bottom padding is 0.) */
+    width: min(100%, calc(100dvh - var(--pad)));
     max-width: 100%;
+    max-height: 100%;
     aspect-ratio: 1;
     background: var(--bg);
     overflow: hidden;
@@ -143,6 +147,7 @@
     position: absolute; inset: 0;
     width: 100%; height: 100%;
     object-fit: contain;
+    object-position: center bottom;
     display: block;
     pointer-events: none;
     user-select: none;
@@ -152,7 +157,7 @@
     body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 45%) minmax(0, 55%); }
     #picker { height: auto; }
     #stage-wrap { height: auto; }
-    #stage { width: min(100%, calc(55dvh - 24px)); height: auto; }
+    #stage { width: min(100%, calc(55dvh - var(--pad))); height: auto; }
   }
 </style>
 </head>
