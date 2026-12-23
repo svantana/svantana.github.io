@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mixmax — Character Designer</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --panel: #fffdf8;
+    --ink: #22201c;
+    --muted: #8a8478;
+    --line: #ddd6c8;
+    --accent: #22201c;
+    box-sizing: border-box;
+  }
+  * { box-sizing: inherit; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+  }
+
+  /* ---- left: asset groups ---- */
+  #picker {
+    overflow-y: auto;
+    height: 100vh;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    padding: 20px 18px 40px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #picker h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .02em; }
+  #picker .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 22px; }
+  .group { margin-bottom: 26px; }
+  .group h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: .12em;
+    margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .group h2 .current { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 12px; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .thumb {
+    appearance: none;
+    padding: 0;
+    aspect-ratio: 1;
+    border: 2px solid var(--line);
+    border-radius: 8px;
+    background: #fff repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
+    cursor: pointer;
+    overflow: hidden;
+    outline: none;
+  }
+  .thumb img { width: 100%; height: 100%; display: block; pointer-events: none; draggable: false; }
+  .thumb:hover, .thumb:focus-visible { border-color: var(--muted); }
+  .thumb.previewing { border-color: var(--muted); border-style: dashed; }
+  .thumb.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .thumb.selected.previewing { border-style: solid; }
+
+  /* ---- right: character ---- */
+  #stage-wrap {
+    height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    overflow: hidden;
+  }
+  #stage {
+    position: relative;
+    width: min(100%, calc(100vh - 48px));
+    aspect-ratio: 1;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  #stage img.layer {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  @media (max-width: 640px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #picker { height: auto; max-height: 45vh; border-right: none; border-bottom: 1px solid var(--line); }
+    #stage-wrap { height: auto; }
+    #stage { width: min(100%, 60vh); }
+  }
+</style>
+</head>
+<body>
+
+  <aside id="picker">
+    <h1>Mixmax</h1>
+    <p class="hint">Hover to preview, click (mousedown) to commit.</p>
+    <div id="groups"></div>
+  </aside>
+
+  <main id="stage-wrap">
+    <div id="stage" aria-label="Character preview"></div>
+  </main>
+
+<script>
+  // Draw order. File prefix is the lowercase group name: assets/<prefix><n>.png
+  const GROUPS = [
+    { name: "Skin",    count: 8  },
+    { name: "Hair",    count: 10 },
+    { name: "Eyes",    count: 8  },
+    { name: "Clothes", count: 8  },
+    { name: "Extra",   count: 8  },
+  ];
+
+  const src = (group, i) => `assets/${group.name.toLowerCase()}${i}.png`;
+
+  const committed = {};               // group name -> index
+  const layers = {};                  // group name -> <img> in the stage
+  const buttons = {};                 // group name -> [thumb buttons]
+  const currents = {};                // group name -> "current" label element
+  let preview = null;                 // { group, index } while hovering, else null
+
+  // Preload everything so hover previews swap instantly, with no flicker.
+  for (const g of GROUPS)
+    for (let i = 0; i < g.count; i++) new Image().src = src(g, i);
+
+  const stage = document.getElementById("stage");
+  const groupsEl = document.getElementById("groups");
+
+  function render(group) {
+    const showing = (preview && preview.group === group) ? preview.index : committed[group];
+    layers[group].src = src(GROUPS.find(g => g.name === group), showing);
+    buttons[group].forEach((btn, i) => {
+      btn.classList.toggle("selected", i === committed[group]);
+      btn.classList.toggle("previewing", !!preview && preview.group === group && preview.index === i);
+      btn.setAttribute("aria-pressed", i === committed[group] ? "true" : "false");
+    });
+    currents[group].textContent =
+      (preview && preview.group === group && preview.index !== committed[group])
+        ? `${preview.index} (preview)`
+        : `${committed[group]}`;
+  }
+
+  function commit(group, index) {
+    committed[group] = index;
+    render(group);
+  }
+
+  for (const group of GROUPS) {
+    committed[group.name] = 0;
+
+    // Character layers, stacked in group order (Skin at the back, Extra on top).
+    const layer = document.createElement("img");
+    layer.className = "layer";
+    layer.alt = "";
+    layer.draggable = false;
+    layers[group.name] = layer;
+    stage.appendChild(layer);
+
+    // Thumbnail group on the left.
+    const section = document.createElement("section");
+    section.className = "group";
+
+    const heading = document.createElement("h2");
+    const title = document.createElement("span");
+    title.textContent = group.name;
+    const current = document.createElement("span");
+    current.className = "current";
+    heading.append(title, current);
+    currents[group.name] = current;
+
+    const thumbs = document.createElement("div");
+    thumbs.className = "thumbs";
+    buttons[group.name] = [];
+
+    for (let i = 0; i < group.count; i++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "thumb";
+      btn.setAttribute("aria-label", `${group.name} ${i}`);
+      btn.title = `${group.name} ${i}`;
+
+      const img = document.createElement("img");
+      img.src = src(group, i);
+      img.alt = "";
+      img.draggable = false;
+      img.loading = "lazy";
+      btn.appendChild(img);
+
+      // Mouseover: preview only. Leaving reverts to the committed layer.
+      btn.addEventListener("mouseenter", () => { preview = { group: group.name, index: i }; render(group.name); });
+      btn.addEventListener("mouseleave", () => {
+        if (preview && preview.group === group.name && preview.index === i) { preview = null; render(group.name); }
+      });
+      // Mousedown (not mouseup/click): commit.
+      btn.addEventListener("mousedown", (e) => { e.preventDefault(); commit(group.name, i); });
+      // Keyboard: focus previews like hover, Enter/Space (click) commits.
+      btn.addEventListener("focus", () => { preview = { group: group.name, index: i }; render(group.name); });
+      btn.addEventListener("blur", () => {
+        if (preview && preview.group === group.name && preview.index === i) { preview = null; render(group.name); }
+      });
+      btn.addEventListener("click", () => commit(group.name, i));
+
+      buttons[group.name].push(btn);
+      thumbs.appendChild(btn);
+    }
+
+    section.append(heading, thumbs);
+    groupsEl.appendChild(section);
+    render(group.name);
+  }
+</script>
+</body>
+</html>
