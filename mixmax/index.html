@@ -37,18 +37,6 @@
     user-select: none;
     -webkit-user-select: none;
   }
-  #picker h1 {
-    flex: none;
-    font-size: clamp(13px, 2.6vmin, 22px);
-    margin: 0;
-    letter-spacing: .02em;
-  }
-  #picker .hint {
-    flex: none;
-    font-size: clamp(9px, 1.6vmin, 13px);
-    color: var(--muted);
-    margin: clamp(2px, .6vmin, 6px) 0 clamp(6px, 1.6vmin, 18px);
-  }
   #groups {
     flex: 1 1 0;
     min-height: 0;
@@ -155,8 +143,6 @@
 <body>
 
   <aside id="picker">
-    <h1>Mixmax</h1>
-    <p class="hint">Hover to preview, click (mousedown) to commit.</p>
     <div id="groups"></div>
   </aside>
 
