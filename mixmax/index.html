@@ -185,10 +185,16 @@
 
   const src = (group, i) => `assets/${group.name.toLowerCase()}${i}.png`;
 
-  const committed = {};               // group name -> index
-  const layers = {};                  // group name -> <img> in the stage
+  const committed = {};               // group name -> index (single-select groups)
+  const layers = {};                  // group name -> <img> in the stage (single-select groups)
   const buttons = {};                 // group name -> [thumb buttons]
   let preview = null;                 // { group, index } while hovering, else null
+
+  // Extra is special: any number of items may be selected at once, each
+  // toggled independently. It starts with none selected.
+  const extraSelected = new Set();    // Extra indices currently committed on
+  const extraLayers = [];             // Extra index -> its own stacked <img>
+  let suppressClick = null;           // Extra thumb whose mousedown-commit must not re-fire on click
 
   // Preload everything so hover previews swap instantly, with no flicker.
   for (const g of GROUPS)
@@ -198,30 +204,65 @@
   const groupsEl = document.getElementById("groups");
 
   function render(group) {
-    const showing = (preview && preview.group === group) ? preview.index : committed[group];
-    layers[group].src = src(GROUPS.find(g => g.name === group), showing);
+    if (group === "Extra") {
+      // Show every committed Extra, plus the hovered one as a preview.
+      const showing = new Set(extraSelected);
+      if (preview && preview.group === "Extra") showing.add(preview.index);
+      extraLayers.forEach((layer, i) => { layer.style.display = showing.has(i) ? "" : "none"; });
+    } else {
+      const showing = (preview && preview.group === group) ? preview.index : committed[group];
+      layers[group].src = src(GROUPS.find(g => g.name === group), showing);
+    }
     buttons[group].forEach((btn, i) => {
-      btn.classList.toggle("selected", i === committed[group]);
+      const isSelected = group === "Extra" ? extraSelected.has(i) : i === committed[group];
+      btn.classList.toggle("selected", isSelected);
       btn.classList.toggle("previewing", !!preview && preview.group === group && preview.index === i);
-      btn.setAttribute("aria-pressed", i === committed[group] ? "true" : "false");
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
     });
   }
 
   function commit(group, index) {
-    committed[group] = index;
+    if (group === "Extra") {
+      // Toggle just this one; the others stay as they are.
+      if (extraSelected.has(index)) extraSelected.delete(index);
+      else extraSelected.add(index);
+    } else {
+      committed[group] = index;
+    }
     render(group);
   }
+
+  // A mouseup that never becomes a click (released off the thumb) must not
+  // leave suppressClick set for a later keyboard activation.
+  window.addEventListener("mouseup", () => {
+    if (suppressClick) setTimeout(() => { suppressClick = null; }, 0);
+  });
 
   for (const group of GROUPS) {
     committed[group.name] = 0;
 
     // Character layers, stacked in group order (Skin at the back, Extra on top).
-    const layer = document.createElement("img");
-    layer.className = "layer";
-    layer.alt = "";
-    layer.draggable = false;
-    layers[group.name] = layer;
-    stage.appendChild(layer);
+    // Extra gets one layer per item (shown/hidden independently); the other
+    // groups share a single layer whose src is swapped.
+    if (group.name === "Extra") {
+      for (let i = 0; i < group.count; i++) {
+        const layer = document.createElement("img");
+        layer.className = "layer";
+        layer.alt = "";
+        layer.draggable = false;
+        layer.src = src(group, i);
+        layer.style.display = "none";   // none selected initially
+        extraLayers.push(layer);
+        stage.appendChild(layer);
+      }
+    } else {
+      const layer = document.createElement("img");
+      layer.className = "layer";
+      layer.alt = "";
+      layer.draggable = false;
+      layers[group.name] = layer;
+      stage.appendChild(layer);
+    }
 
     // Thumbnail group on the left.
     const section = document.createElement("section");
@@ -255,14 +296,22 @@
       btn.addEventListener("mouseleave", () => {
         if (preview && preview.group === group.name && preview.index === i) { preview = null; render(group.name); }
       });
-      // Mousedown (not mouseup/click): commit.
-      btn.addEventListener("mousedown", (e) => { e.preventDefault(); commit(group.name, i); });
+      // Mousedown (not mouseup/click): commit. For Extra this toggles, so
+      // the click that follows a mousedown must not toggle a second time.
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        if (group.name === "Extra") suppressClick = btn;
+        commit(group.name, i);
+      });
       // Keyboard: focus previews like hover, Enter/Space (click) commits.
       btn.addEventListener("focus", () => { preview = { group: group.name, index: i }; render(group.name); });
       btn.addEventListener("blur", () => {
         if (preview && preview.group === group.name && preview.index === i) { preview = null; render(group.name); }
       });
-      btn.addEventListener("click", () => commit(group.name, i));
+      btn.addEventListener("click", () => {
+        if (suppressClick === btn) { suppressClick = null; return; }
+        commit(group.name, i);
+      });
 
       buttons[group.name].push(btn);
       thumbs.appendChild(btn);
