@@ -6,7 +6,7 @@
 <title>Mixmax — Character Designer</title>
 <style>
   :root {
-    --bg: #f4f1ea;
+    --bg: #8fc1e9;
     --ink: #22201c;
     --muted: #8a8478;
     box-sizing: border-box;
@@ -70,7 +70,7 @@
     /* Tracks are exactly --tsize (set from measured size in JS): no 1fr
        cells, so thumbnails pack with precisely --tgap between their edges. */
     display: grid;
-    grid-template-columns: repeat(4, var(--tsize, 0px));
+    grid-template-columns: repeat(var(--cols, 4), var(--tsize, 0px));
     grid-template-rows: repeat(var(--rows, 2), var(--tsize, 0px));
     gap: var(--tgap);
     justify-content: start;
@@ -87,11 +87,12 @@
     width: var(--tsize, 0px);
     height: var(--tsize, 0px);
     aspect-ratio: 1;
-    background: rgba(255, 255, 255, .65);
+    background: rgba(128, 128, 128, .5);
     border-radius: clamp(6px, 1.5vmin, 14px);
     cursor: pointer;
     overflow: hidden;
-    outline: none;
+    outline: clamp(1px, .35vmin, 2.5px) solid #666;
+    outline-offset: 1px;
   }
   .thumb img {
     width: 100%;
@@ -105,8 +106,24 @@
   .thumb:hover img, .thumb:focus-visible img { opacity: .8; }
   .thumb.previewing img { opacity: .85; }
   .thumb.previewing { outline: clamp(1px, .35vmin, 2.5px) solid var(--muted); outline-offset: 1px; }
-  .thumb.selected { outline: clamp(1px, .35vmin, 2.5px) solid #d92b2b; outline-offset: 1px; }
+  /* Selected: high contrast between the light tile and its dark outline
+     (instead of a colored outline). Unselected tiles stay gray-on-gray. */
+  .thumb.selected { background: rgba(255, 255, 255, .85); outline: clamp(1px, .35vmin, 2.5px) solid #222; outline-offset: 1px; }
   .thumb.selected img { opacity: 1; }
+
+  /* ---- background color selector (top right) ---- */
+  #bg-color {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
 
   /* ---- right: character (same background, sized to fit) ---- */
   #stage-wrap {
@@ -143,11 +160,13 @@
     user-select: none;
   }
 
-  @media (max-width: 640px) {
-    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 45%) minmax(0, 55%); }
+  /* Portrait/square windows: preview goes below the thumbnails, and the
+     picker then spans the full window width. */
+  @media (max-aspect-ratio: 1/1) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 55%) minmax(0, 45%); }
     #picker { height: auto; }
     #stage-wrap { height: auto; }
-    #stage { width: calc(55dvh - var(--pad)); height: auto; }
+    #stage { width: calc(45dvh - var(--pad)); height: auto; }
   }
 </style>
 </head>
@@ -160,6 +179,8 @@
   <main id="stage-wrap">
     <div id="stage" aria-label="Character preview"></div>
   </main>
+
+  <input id="bg-color" type="color" value="#8fc1e9" title="Background color" aria-label="Background color">
 
 <script>
   // Draw order. File prefix is the lowercase group name: assets/<prefix><n>.webp
@@ -261,16 +282,33 @@
 
     const thumbs = document.createElement("div");
     thumbs.className = "thumbs";
-    // Rows needed at 4 across. Thumbnail side = min(container width / 4,
-    // container height / rows), with the fixed 8px gap accounted for, so
-    // thumbs stay square, 4 across, exactly 8px apart, and always fit.
-    const rows = Math.ceil(group.count / 4);
-    thumbs.style.setProperty("--rows", rows);
+    // General arrangement: try every column count and pick the one giving
+    // the largest square thumbs that fit this container (fixed 8px gap).
+    // E.g. Hair (10) in the side pane -> 5x2; in a full-width picker the
+    // wide, short container -> a single row. Ties prefer a full last row,
+    // then the grid aspect closest to the container's.
+    thumbs.style.setProperty("--cols", 4);
+    thumbs.style.setProperty("--rows", Math.ceil(group.count / 4));
     const fitThumbs = () => {
-      const w = thumbs.clientWidth, h = thumbs.clientHeight;
-      if (!w || !h) return;
-      const size = Math.min((w - 3 * 8) / 4, (h - (rows - 1) * 8) / rows);
-      thumbs.style.setProperty("--tsize", Math.max(0, size) + "px");
+      const W = thumbs.clientWidth, H = thumbs.clientHeight, G = 8;
+      if (!W || !H) return;
+      let best = null;
+      for (let C = 1; C <= group.count; C++) {
+        const R = Math.ceil(group.count / C);
+        const S = Math.min((W - (C - 1) * G) / C, (H - (R - 1) * G) / R);
+        if (S <= 0) continue;
+        const usedW = C * S + (C - 1) * G, usedH = R * S + (R - 1) * G;
+        const cand = { C, R, S, full: group.count % C === 0, aspectDiff: Math.abs(Math.log((usedW / usedH) / (W / H))) };
+        if (!best || S > best.S + 0.5 ||
+            (Math.abs(S - best.S) <= 0.5 &&
+             ((cand.full && !best.full) ||
+              (cand.full === best.full && cand.aspectDiff < best.aspectDiff)))) best = cand;
+      }
+      if (best) {
+        thumbs.style.setProperty("--tsize", Math.max(0, best.S) + "px");
+        thumbs.style.setProperty("--cols", best.C);
+        thumbs.style.setProperty("--rows", best.R);
+      }
     };
     new ResizeObserver(fitThumbs).observe(thumbs);
     buttons[group.name] = [];
@@ -319,6 +357,11 @@
     groupsEl.appendChild(section);
     render(group.name);
   }
+
+  // Background color selector: drives the shared --bg used everywhere.
+  document.getElementById("bg-color").addEventListener("input", (e) => {
+    document.documentElement.style.setProperty("--bg", e.target.value);
+  });
 </script>
 </body>
 </html>
