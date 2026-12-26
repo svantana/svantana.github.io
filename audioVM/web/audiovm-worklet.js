@@ -100,18 +100,29 @@ class AudioVMProcessor extends AudioWorkletProcessor {
         });
         this.wasm = await this.wasmReady;
         this.port.postMessage({ type: 'status', message: 'Configuring AudioVM…' });
-        if (this.processor) this.wasm._audiovm_destroy(this.processor);
-        this.processor = this.wasm._audiovm_create();
-        this.wasm._audiovm_setup(this.processor, sampleRate, this.inputChannels, this.outputChannels, this.blockSize);
+        const nextProcessor = this.wasm._audiovm_create();
+        this.wasm._audiovm_setup(nextProcessor, sampleRate, this.inputChannels, this.outputChannels, this.blockSize);
         const jsonPointer = this.writeString(message.json);
-        const loaded = this.wasm._audiovm_load_from_json(this.processor, jsonPointer);
-        this.wasm._free(jsonPointer);
-        if (!loaded) {
-          const message = this.readString(this.wasm._audiovm_get_last_error());
-          throw new Error(message || 'AudioVM rejected the patch.');
+        let loaded = 0;
+        try {
+          loaded = this.wasm._audiovm_load_from_json(nextProcessor, jsonPointer);
+        } finally {
+          this.wasm._free(jsonPointer);
         }
-        this.inputPointer = this.wasm._malloc(this.blockSize * this.inputChannels * 4);
-        this.outputPointer = this.wasm._malloc(this.blockSize * this.outputChannels * 4);
+        if (!loaded) {
+          const errorMessage = this.readString(this.wasm._audiovm_get_last_error());
+          this.wasm._audiovm_destroy(nextProcessor);
+          throw new Error(errorMessage || 'AudioVM rejected the patch.');
+        }
+        if (!this.inputPointer) {
+          this.inputPointer = this.wasm._malloc(this.blockSize * this.inputChannels * 4);
+        }
+        if (!this.outputPointer) {
+          this.outputPointer = this.wasm._malloc(this.blockSize * this.outputChannels * 4);
+        }
+        const previousProcessor = this.processor;
+        this.processor = nextProcessor;
+        if (previousProcessor) this.wasm._audiovm_destroy(previousProcessor);
         this.heap = new Float32Array(this.wasm.HEAPU8.buffer);
         this.lastBeatIndex = -1;
         this.clickEnv = 0;
@@ -150,7 +161,7 @@ class AudioVMProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     const output = outputs[0];
-    if (!this.processor || !this.wasm) {
+    if (!this.processor || !this.wasm || !this.inputPointer || !this.outputPointer) {
       output.forEach(channel => channel.fill(0));
       return true;
     }

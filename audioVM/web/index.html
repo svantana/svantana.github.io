@@ -627,6 +627,7 @@
       ? Math.max(0, Math.min(1, savedState.inputVolume))
       : 0.5;
     let workletModuleReady;
+    let workletWasmLoaded = false;
     let nextWorkletRequestId = 1;
     const workletRequests = new Map();
     let resourcesReady = false;
@@ -1157,7 +1158,7 @@
     const ensureAudioWorklet = async () => {
       if (!audioContext) audioContext = new AudioContext();
       if (!workletModuleReady) {
-        workletModuleReady = audioContext.audioWorklet.addModule('./audiovm-worklet.js?v=2');
+        workletModuleReady = audioContext.audioWorklet.addModule('./audiovm-worklet.js?v=3');
       }
       await workletModuleReady;
       if (audioNode) return;
@@ -1205,9 +1206,24 @@
     };
     const stop = () => {
       if (outputAnalyser && audioConnected) { outputAnalyser.disconnect(); audioConnected = false; }
-      if (audioContext) audioContext.suspend();
+      const suspended = audioContext ? audioContext.suspend() : Promise.resolve();
       audioStats.hidden = true;
       playButton.textContent = '▶'; playButton.setAttribute('aria-label', 'Play'); playButton.classList.remove('playing');
+      return suspended;
+    };
+    const loadGraphIntoWorklet = async graph => {
+      const message = { type: 'load', json: JSON.stringify(graph) };
+      const transfer = [];
+      if (!workletWasmLoaded) {
+        const wasmResponse = await fetch('./audiovm.wasm');
+        if (!wasmResponse.ok) throw new Error(`Could not load audiovm.wasm (${wasmResponse.status})`);
+        const wasmBinary = await wasmResponse.arrayBuffer();
+        message.wasmBinary = wasmBinary;
+        transfer.push(wasmBinary);
+      }
+      const loaded = await postToWorklet(message, transfer);
+      workletWasmLoaded = true;
+      return loaded;
     };
     const connectOutput = () => {
       if (!audioConnected && outputAnalyser && audioContext) {
@@ -1229,10 +1245,7 @@
         connectOutput();
         status.textContent = 'Loading patch into audio engine…';
         processor = false;
-        const wasmResponse = await fetch('./audiovm.wasm');
-        if (!wasmResponse.ok) throw new Error(`Could not load audiovm.wasm (${wasmResponse.status})`);
-        const wasmBinary = await wasmResponse.arrayBuffer();
-        const loaded = await postToWorklet({ type: 'load', json: JSON.stringify(graph), wasmBinary }, [wasmBinary]);
+        const loaded = await loadGraphIntoWorklet(graph);
         processor = true;
         pendingGraph = undefined;
         for (const [index, value] of controlValues) audioNode.port.postMessage({ type: 'control', index, value });
@@ -1839,20 +1852,13 @@
       const wasPlaying = playButton.classList.contains('playing');
       try {
         status.textContent = 'Preparing audio worklet…';
-        stop();
         releaseAllNotes();
+        await stop();
         await ensureAudioWorklet();
-        status.textContent = 'Activating audio worklet…';
-        connectOutput();
-        await audioContext.resume();
         status.textContent = 'Sending patch to audio worklet…';
         processor = false;
         polyCount.hidden = true;
-        const wasmResponse = await fetch('./audiovm.wasm');
-        if (!wasmResponse.ok) throw new Error(`Could not load audiovm.wasm (${wasmResponse.status})`);
-        const wasmBinary = await wasmResponse.arrayBuffer();
-        const loaded = await postToWorklet({ type: 'load', json: JSON.stringify(parsed), wasmBinary }, [wasmBinary]);
-        stop();
+        const loaded = await loadGraphIntoWorklet(parsed);
         processor = true;
         polyCount.hidden = loaded.voiceCapacity === 0;
         polyCount.textContent = `POLY 0/${loaded.voiceCapacity}`;

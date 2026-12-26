@@ -14,7 +14,6 @@ const SPINNER_ICON = `<svg class="spin" viewBox="0 0 24 24" aria-hidden="true" f
 const $ = (s) => document.querySelector(s);
 const textInput = $("#text");
 const form = $("#tts-form");
-const audioEl = $("#audio");
 const downloadEl = $("#download");
 const rollEl = $("#roll");
 const waveCanvas = $("#waveform");
@@ -23,7 +22,7 @@ const pitchTip = $("#note-pitch-tip");
 const playToggle = $("#play-toggle");
 const timingReset = $("#timing-reset");
 
-textInput.value = "Hello from Klein TTS. This is a small model that speaks English, right here in your browser.";
+textInput.value = "This is klein T T S, a two megabyte voice model";
 
 textInput.addEventListener("input", updateDirtyUI);
 
@@ -202,7 +201,7 @@ let scrubbing = false;
 function seekToClientX(clientX) {
   if (!segments.length) return;
   const rect = rollEl.getBoundingClientRect();
-  audioEl.currentTime = fracToSample(clamp((clientX - rect.left) / rect.width, 0, 1)) / playerSR;
+  seekToSec(fracToSample(clamp((clientX - rect.left) / rect.width, 0, 1)) / playerSR);
 }
 rollEl.addEventListener("pointerdown", (e) => {
   if (!rollState) return;
@@ -278,8 +277,100 @@ let playerSamples = null; // Float32Array of the last generated audio
 let playerSR = 24000;
 let playerKey = null; // voice+text the current audio was generated for
 let generatedFingerprint = null; // inputs+edits fingerprint the current audio was rendered with
+let lastAudioUrl = null; // object URL currently backing downloadEl
+let audioCtx = null;
+let audioBuffer = null;
+let activeSource = null;
+let playGain = null;
+let isPlaying = false;
+let playStartCtxTime = 0;
+let playOffset = 0;
+let playDuration = 0;
 let segments = []; // {a0,a1 (samples), r0,r1 (roll fractions)} per phoneme
 let waveCacheKey = "";
+
+function revokeAudioUrl() {
+  if (lastAudioUrl) {
+    URL.revokeObjectURL(lastAudioUrl);
+    lastAudioUrl = null;
+  }
+}
+
+function ensureAudioContext() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch((err) => console.error(err));
+  }
+  return audioCtx;
+}
+
+function getCurrentTime() {
+  if (!isPlaying || !audioCtx) return playOffset;
+  return clamp(playOffset + (audioCtx.currentTime - playStartCtxTime), 0, playDuration);
+}
+
+function stopSource(recordOffset = true) {
+  if (recordOffset && isPlaying && audioCtx) {
+    playOffset = clamp(playOffset + (audioCtx.currentTime - playStartCtxTime), 0, playDuration);
+  }
+  isPlaying = false;
+  cancelAnimationFrame(rafId);
+  if (activeSource) {
+    const src = activeSource;
+    activeSource = null;
+    src.onended = null;
+    try { src.stop(); } catch {}
+    src.disconnect();
+  }
+  if (playGain) {
+    playGain.disconnect();
+    playGain = null;
+  }
+  setPlayLabel();
+  updateMarker();
+}
+
+function startPlayback(offset = playOffset) {
+  if (!audioBuffer) return;
+  const ctx = ensureAudioContext();
+  stopSource(false);
+  const startAt = offset >= playDuration ? 0 : clamp(offset, 0, playDuration);
+  const src = ctx.createBufferSource();
+  src.buffer = audioBuffer;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.005);
+  src.connect(gain);
+  gain.connect(ctx.destination);
+  activeSource = src;
+  playGain = gain;
+  playOffset = startAt;
+  playStartCtxTime = ctx.currentTime;
+  isPlaying = true;
+  src.onended = () => {
+    if (activeSource !== src) return;
+    activeSource = null;
+    playGain?.disconnect();
+    playGain = null;
+    isPlaying = false;
+    playOffset = playDuration;
+    cancelAnimationFrame(rafId);
+    setPlayLabel();
+    updateMarker();
+  };
+  setPlayLabel();
+  cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(tick);
+  src.start(0, startAt);
+}
+
+function seekToSec(sec) {
+  const target = clamp(sec, 0, playDuration);
+  if (isPlaying) startPlayback(target);
+  else { playOffset = target; updateMarker(); }
+}
 
 function buildSegments(alignment) {
   segments = [];
@@ -345,7 +436,7 @@ function drawWaveform() {
 function updateMarker() {
   if (!segments.length) { playMarker.style.display = "none"; return; }
   playMarker.style.display = "";
-  playMarker.style.left = `${timeToFrac(audioEl.currentTime) * 100}%`;
+  playMarker.style.left = `${timeToFrac(getCurrentTime()) * 100}%`;
 }
 const fmtTime = (sec) => {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
@@ -355,7 +446,7 @@ function updateReadout() {}
 let rafId = null;
 function tick() {
   updateMarker();
-  if (!audioEl.paused) rafId = requestAnimationFrame(tick);
+  if (isPlaying) rafId = requestAnimationFrame(tick);
 }
 function setPlayIcon(icon, label) {
   playToggle.innerHTML = icon;
@@ -363,18 +454,13 @@ function setPlayIcon(icon, label) {
   playToggle.title = label;
 }
 function setPlayLabel() {
-  if (audioEl.paused) setPlayIcon(PLAY_ICON, "Play");
+  if (!isPlaying) setPlayIcon(PLAY_ICON, "Play");
   else setPlayIcon(PAUSE_ICON, "Pause");
 }
 function setDownloadEnabled(enabled) {
   downloadEl.classList.toggle("is-disabled", !enabled);
   downloadEl.setAttribute("aria-disabled", String(!enabled));
 }
-audioEl.addEventListener("play", () => { setPlayLabel(); cancelAnimationFrame(rafId); rafId = requestAnimationFrame(tick); });
-audioEl.addEventListener("pause", () => { cancelAnimationFrame(rafId); setPlayLabel(); updateMarker(); });
-audioEl.addEventListener("ended", () => { cancelAnimationFrame(rafId); setPlayLabel(); updateMarker(); });
-audioEl.addEventListener("loadedmetadata", updateReadout);
-audioEl.addEventListener("seeked", () => { updateMarker(); });
 // Fingerprint of everything that affects the rendered audio: voice, text and
 // every note's pitch/duration edits. Play regenerates first when it differs
 // from the fingerprint the current audio was rendered with.
@@ -396,17 +482,17 @@ function updateDirtyUI() {
 }
 playToggle.addEventListener("click", async () => {
   const dirty = !playerSamples || currentFingerprint() === null || currentFingerprint() !== generatedFingerprint;
-  if (!audioEl.paused && !dirty) { audioEl.pause(); return; }
+  if (isPlaying && !dirty) { stopSource(true); return; }
+  ensureAudioContext();
   if (dirty && !(await generateAudio())) return;
-  if (audioEl.paused) {
-    if (audioEl.ended || audioEl.currentTime >= audioEl.duration) audioEl.currentTime = 0;
-    audioEl.play().catch((err) => console.error(err));
-  }
+  if (!isPlaying) startPlayback(playOffset);
 });
 function clearPlayer() {
   playerSamples = null; playerKey = null; segments = []; generatedFingerprint = null;
-  audioEl.pause();
-  audioEl.removeAttribute("src");
+  stopSource(false);
+  audioBuffer = null; playDuration = 0; playOffset = 0;
+  revokeAudioUrl();
+  downloadEl.href = "#";
   setPlayLabel();
   setDownloadEnabled(false);
   waveCacheKey = "";
@@ -503,8 +589,8 @@ async function generateAudio() {
   const timingKey = `${VOICE}\n${text}`;
   if (createPromise) await createPromise;
   playToggle.disabled = true;
+  stopSource(false);
   setPlayIcon(SPINNER_ICON, "Generating");
-  audioEl.pause();
   setDownloadEnabled(false);
   try {
     // notes first (creates them if the roll is stale/missing), then audio
@@ -524,33 +610,24 @@ async function generateAudio() {
     const { audio, sampleRate, phonemes, alignment } = await tts.generate(text, {
       voice: VOICE, durFactors, f0Targets, seed: 0,
     });
+    const ctx = ensureAudioContext();
+    const buf = ctx.createBuffer(1, audio.length, sampleRate);
+    buf.getChannelData(0).set(audio);
+    audioBuffer = buf;
+    playDuration = buf.duration;
+    playOffset = 0;
     const blob = toWavBlob(audio, sampleRate);
-    audioEl.src = URL.createObjectURL(blob);
-    downloadEl.href = audioEl.src;
+    const audioUrl = URL.createObjectURL(blob);
+    revokeAudioUrl();
+    lastAudioUrl = audioUrl;
+    downloadEl.href = audioUrl;
     downloadEl.download = `klein-${VOICE.toLowerCase()}.wav`;
     setDownloadEnabled(true);
     playerSamples = audio;
     playerKey = timingKey;
     buildSegments(alignment);
-    playToggle.disabled = false;
+    drawWaveform();
     updateMarker();
-    try {
-      const entries = [];
-      const chunkEntriesList = [];
-      const chunkWordLists = [];
-      for (const chunk of splitText(text)) {
-        const { phonemes: ph, words } = await phonemizeWords(chunk, LANG);
-        if (!ph.trim()) continue;
-        const chunkEntries = await tts.analyzePhonemes(ph, { voice: VOICE });
-        if (chunkEntries.length) {
-          entries.push(...chunkEntries);
-          chunkEntriesList.push(chunkEntries);
-          chunkWordLists.push(words);
-        }
-      }
-      const preserve = rollState?.key === timingKey ? rollState.notes : null;
-      if (entries.length) buildRoll(entries, timingKey, preserve, chunkEntriesList, chunkWordLists);
-    } catch (err) { console.error("piano-roll analysis failed", err); }
     generatedFingerprint = currentFingerprint();
     return true;
   } catch (err) {

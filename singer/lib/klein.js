@@ -430,8 +430,17 @@ export class KleinTTS {
       style: styleT,
       noise: new ort.Tensor("float32", gaussian(C * T, seed), [1, C, T]),
     });
+    // Smooth the very start and end of each chunk (inside the BOS/EOS boundary
+    // tokens, >=25 ms each) to suppress ISTFTNet edge ringing/clicks.
+    const audio = new Float32Array(dec.audio.data);
+    const fade = Math.min(Math.round(this.sampleRate * 0.01), Math.floor(audio.length / 2));
+    for (let i = 0; i < fade; i++) {
+      const w = 0.5 * (1 - Math.cos((Math.PI * i) / Math.max(1, fade - 1)));
+      audio[i] *= w;
+      audio[audio.length - 1 - i] *= w;
+    }
     return {
-      audio: dec.audio.data,
+      audio,
       timing: { bosFrames: encd.reps[0], totalFrames: encd.F, phonemeFrames: encd.reps.slice(1, -1) },
     };
   }
