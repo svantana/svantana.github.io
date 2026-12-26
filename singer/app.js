@@ -2,50 +2,29 @@
 // phonemizer are fetched once from ./model, ./engine and ./lib and cached by
 // the browser. Nothing is sent to a server.
 
-import { KleinTTS, VOICES, toWavBlob, syllabify, splitText, phonemize } from "./lib/klein.js";
+import { KleinTTS, VOICES, toWavBlob, syllabify, splitText, phonemizeWords, splitWordIntoSyllables } from "./lib/klein.js";
 
-const SAMPLES = {
-  Sarah: "Hello from Klein TTS. This is a small model that speaks English, right here in your browser.",
-};
+const VOICE = "Sarah";
+const LANG = VOICES.find((v) => v.name === VOICE)?.lang ?? "en";
+
+const PLAY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>`;
+const PAUSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>`;
+const SPINNER_ICON = `<svg class="spin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="40 20" stroke-linecap="round"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const voiceSelect = $("#voice");
 const textInput = $("#text");
 const form = $("#tts-form");
-const createBtn = $("#create-notes");
-const statusEl = $("#status");
-const resultEl = $("#result");
 const audioEl = $("#audio");
 const downloadEl = $("#download");
-const phonemesEl = $("#phonemes");
-const metaEl = $("#meta");
 const rollEl = $("#roll");
 const waveCanvas = $("#waveform");
 const playMarker = $("#play-marker");
-const rollEmptyEl = $("#roll-empty");
+const pitchTip = $("#note-pitch-tip");
 const playToggle = $("#play-toggle");
-const timeReadout = $("#time-readout");
-const inspectorEl = $("#roll-inspector");
-const noteLabel = $("#note-label");
-const noteDur = $("#note-dur");
-const notePitch = $("#note-pitch");
-const noteMeta = $("#note-meta");
 const timingReset = $("#timing-reset");
 
-for (const v of VOICES) {
-  const opt = document.createElement("option");
-  opt.value = v.name;
-  opt.textContent = v.label;
-  voiceSelect.appendChild(opt);
-}
-voiceSelect.value = "Sarah";
-textInput.value = SAMPLES.Sarah;
+textInput.value = "Hello from Klein TTS. This is a small model that speaks English, right here in your browser.";
 
-voiceSelect.addEventListener("change", () => {
-  // keep the sample text in sync when switching voices before editing it
-  for (const v of VOICES) if (textInput.value === SAMPLES[v.name]) textInput.value = SAMPLES[voiceSelect.value];
-  updateDirtyUI();
-});
 textInput.addEventListener("input", updateDirtyUI);
 
 // Piano-roll state, keyed by voice+text: edits are only applied when the
@@ -58,14 +37,62 @@ textInput.addEventListener("input", updateDirtyUI);
 // syllable's phonemes' durations.
 let rollState = null; // {key, notes, loMidi, hiMidi, selected}
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const snapDur = (v) => Math.round(v * 20) / 20; // inspector step is 0.05
+const snapDur = (v) => Math.round(v * 20) / 20;
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const midiName = (m) => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 const midiHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const hzToMidi = (hz) => Math.round(69 + 12 * Math.log2(hz / 440));
 
-function buildRoll(entries, key, preserveNotes) {
-  const groups = syllabify(entries);
+function assignEnglishLabels(groups, wordItems) {
+  if (!wordItems?.length || !groups.length) return groups.map((g) => g.text.replaceAll(" ", "␣"));
+  // Group syllable indices into phoneme-words (a syllable ending with " " ends the word).
+  const pWords = [];
+  let cur = [];
+  for (let i = 0; i < groups.length; i++) {
+    cur.push(i);
+    if (groups[i].text.endsWith(" ")) {
+      pWords.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) pWords.push(cur);
+
+  const labels = groups.map((g) => g.text.replaceAll(" ", "␣"));
+  let pwIdx = 0;
+  for (const item of wordItems) {
+    if (pwIdx >= pWords.length) break;
+    const spanCount = Math.max(1, item.phonemes.trim().split(/\s+/).filter(Boolean).length);
+    const syllIndices = [];
+    for (let s = 0; s < spanCount && pwIdx < pWords.length; s++, pwIdx++) {
+      syllIndices.push(...pWords[pwIdx]);
+    }
+    if (!syllIndices.length) continue;
+    const parts = splitWordIntoSyllables(item.word, syllIndices.length);
+    syllIndices.forEach((gi, k) => {
+      labels[gi] = parts[k] ?? "";
+    });
+  }
+  return labels;
+}
+
+function buildRoll(entries, key, preserveNotes, chunkEntriesList = null, chunkWordLists = null) {
+  let groups;
+  let labels;
+  if (chunkEntriesList && chunkWordLists) {
+    groups = [];
+    labels = [];
+    let offset = 0;
+    for (let c = 0; c < chunkEntriesList.length; c++) {
+      const ce = chunkEntriesList[c];
+      const cg = syllabify(ce).map((g) => ({ ...g, start: g.start + offset, end: g.end + offset }));
+      groups.push(...cg);
+      labels.push(...assignEnglishLabels(cg, chunkWordLists[c]));
+      offset += ce.length;
+    }
+  } else {
+    groups = syllabify(entries);
+    labels = assignEnglishLabels(groups, chunkWordLists);
+  }
   // unvoiced syllables (model F0 dips to ~0 at phrase ends) inherit the
   // nearest voiced syllable's pitch before quantization
   const voiced = groups.map((g) => g.f0Hz).filter((v) => v > 0).sort((a, b) => a - b);
@@ -79,6 +106,7 @@ function buildRoll(entries, key, preserveNotes) {
     const keep = prev && prev.text === g.text ? prev : null;
     return {
       ...g,
+      label: labels[idx],
       baseMs: g.ms,
       f0Hz,
       homeMidi,
@@ -90,11 +118,8 @@ function buildRoll(entries, key, preserveNotes) {
   const loMidi = Math.floor((Math.min(...midis, 60) - 6) / 12) * 12;
   const hiMidi = Math.max(loMidi + 24, Math.ceil((Math.max(...midis, 60) + 6) / 12) * 12);
   rollState = { key, notes, loMidi, hiMidi, selected: notes.length ? 0 : null };
-  notePitch.min = String(loMidi);
-  notePitch.max = String(hiMidi);
   timingReset.disabled = !notes.length;
   renderRoll();
-  syncInspector(true);
 }
 
 function totalMs() {
@@ -109,9 +134,8 @@ function renderRoll() {
   rollEl.style.backgroundImage =
     `repeating-linear-gradient(to bottom, rgba(255,255,255,.08) 0 1px, transparent 1px ${pxPerSt}px),` +
     `repeating-linear-gradient(to right, rgba(255,255,255,.06) 0 1px, transparent 1px ${500 / total * rollEl.clientWidth}px)`;
-  // canvas/marker/empty-hint are persistent layers; only notes+labels rebuild
+  // canvas/marker are persistent layers; only notes+labels rebuild
   rollEl.querySelectorAll(".roll-note,.roll-octave").forEach((e) => e.remove());
-  rollEmptyEl.style.display = notes.length ? "none" : "";
   for (let m = loMidi; m <= hiMidi; m += 12) {
     const lab = document.createElement("span");
     lab.className = "roll-octave";
@@ -129,10 +153,10 @@ function renderRoll() {
     el.style.width = `${wMs / total * 100}%`;
     el.style.top = `${(hiMidi - n.midi) / span * 100}%`;
     el.style.height = `${100 / span}%`;
-    el.title = `${n.text} — ${Math.round(wMs)} ms, ${midiName(n.midi)} (${Math.round(midiHz(n.midi))} Hz)`;
+    el.title = `${n.label} (${n.text.trim()}) — ${Math.round(wMs)} ms, ${midiName(n.midi)} (${Math.round(midiHz(n.midi))} Hz)`;
     const label = document.createElement("div");
     label.className = "roll-label";
-    label.textContent = n.text.replaceAll(" ", "␣");
+    label.textContent = n.label ?? n.text.replaceAll(" ", "␣");
     const resize = document.createElement("div");
     resize.className = "roll-resize";
     el.append(label, resize);
@@ -141,35 +165,33 @@ function renderRoll() {
   });
   drawWaveform();
   updateMarker();
+  updatePitchTip();
 }
 
-function syncInspector(setValues = false) {
-  const idx = rollState?.selected;
-  if (idx == null || !rollState.notes[idx]) { inspectorEl.hidden = true; return; }
-  const n = rollState.notes[idx];
-  inspectorEl.hidden = false;
-  noteLabel.textContent = n.text.replaceAll(" ", "␣");
-  if (setValues) {
-    n.durFactor = snapDur(n.durFactor);
-    noteDur.value = String(n.durFactor);
-    notePitch.value = String(n.midi);
-  }
-  noteMeta.textContent = `${Math.round(n.baseMs * n.durFactor)} ms · ${midiName(n.midi)} (${Math.round(midiHz(n.midi))} Hz, model predicted ${Math.round(n.f0Hz)} Hz)`;
+let hoveredIdx = null;
+function updatePitchTip() {
+  if (!rollState || !pitchTip) { if (pitchTip) pitchTip.hidden = true; return; }
+  const idx = drag ? drag.idx : hoveredIdx;
+  const n = idx != null ? rollState.notes[idx] : null;
+  if (!n) { pitchTip.hidden = true; return; }
+  const noteEl = rollEl.querySelector(`.roll-note[data-i="${idx}"]`);
+  if (!noteEl) { pitchTip.hidden = true; return; }
+  const rRect = rollEl.getBoundingClientRect();
+  const nRect = noteEl.getBoundingClientRect();
+  const cx = clamp(nRect.left - rRect.left + nRect.width / 2, 16, Math.max(16, rRect.width - 16));
+  const topPx = nRect.top - rRect.top;
+  const flip = topPx < 20;
+  pitchTip.textContent = midiName(n.midi);
+  pitchTip.classList.toggle("below", flip);
+  pitchTip.style.left = `${cx}px`;
+  pitchTip.style.top = `${flip ? topPx + nRect.height : topPx}px`;
+  pitchTip.hidden = false;
 }
-noteDur.addEventListener("input", () => {
-  const n = rollState?.notes[rollState.selected]; if (!n) return;
-  n.durFactor = clamp(Number(noteDur.value) || 1, 0.1, 4);
-  renderRoll(); syncInspector(false); updateDirtyUI();
-});
-notePitch.addEventListener("input", () => {
-  const n = rollState?.notes[rollState.selected]; if (!n) return;
-  n.midi = clamp(Math.round(Number(notePitch.value) || n.homeMidi), rollState.loMidi, rollState.hiMidi);
-  renderRoll(); syncInspector(false); updateDirtyUI();
-});
+
 timingReset.addEventListener("click", () => {
   if (!rollState) return;
   for (const n of rollState.notes) { n.durFactor = 1; n.midi = n.homeMidi; }
-  renderRoll(); syncInspector(true); updateDirtyUI();
+  renderRoll(); updateDirtyUI();
 });
 
 // Dragging: vertical = musical pitch (snapped to semitones), right edge =
@@ -186,7 +208,7 @@ rollEl.addEventListener("pointerdown", (e) => {
   if (!rollState) return;
   const noteEl = e.target.closest(".roll-note");
   if (!noteEl) {
-    rollState.selected = null; renderRoll(); syncInspector(true);
+    rollState.selected = null; renderRoll();
     if (segments.length) {
       scrubbing = true;
       rollEl.setPointerCapture(e.pointerId);
@@ -207,12 +229,17 @@ rollEl.addEventListener("pointerdown", (e) => {
     pxPerMs: rect.width / (totalMs() || 1),
   };
   rollEl.setPointerCapture(e.pointerId);
-  renderRoll(); syncInspector(true);
+  renderRoll();
   e.preventDefault();
 });
 rollEl.addEventListener("pointermove", (e) => {
   if (scrubbing) { seekToClientX(e.clientX); return; }
-  if (!drag) return;
+  if (!drag) {
+    const noteEl = e.target.closest(".roll-note");
+    const next = noteEl ? Number(noteEl.dataset.i) : null;
+    if (next !== hoveredIdx) { hoveredIdx = next; updatePitchTip(); }
+    return;
+  }
   const n = rollState.notes[drag.idx];
   if (drag.mode === "pitch") {
     n.midi = clamp(Math.round(drag.midi0 + (drag.y0 - e.clientY) / drag.pxPerSt), rollState.loMidi, rollState.hiMidi);
@@ -220,9 +247,17 @@ rollEl.addEventListener("pointermove", (e) => {
     const ms = Math.round((n.baseMs * drag.dur0 + (e.clientX - drag.x0) / drag.pxPerMs) / 25) * 25;
     n.durFactor = clamp(snapDur(ms / n.baseMs), 0.1, 4);
   }
-  renderRoll(); syncInspector(true); updateDirtyUI();
+  renderRoll(); updateDirtyUI();
 });
-const endDrag = () => { drag = null; scrubbing = false; };
+rollEl.addEventListener("pointerleave", () => {
+  if (!drag) { hoveredIdx = null; updatePitchTip(); }
+});
+const endDrag = (e) => {
+  drag = null; scrubbing = false;
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".roll-note");
+  hoveredIdx = under ? Number(under.dataset.i) : null;
+  updatePitchTip();
+};
 rollEl.addEventListener("pointerup", endDrag);
 rollEl.addEventListener("pointercancel", endDrag);
 rollEl.addEventListener("dblclick", (e) => {
@@ -231,7 +266,7 @@ rollEl.addEventListener("dblclick", (e) => {
   const n = rollState.notes[Number(noteEl.dataset.i)];
   n.durFactor = 1; n.midi = n.homeMidi;
   rollState.selected = Number(noteEl.dataset.i);
-  renderRoll(); syncInspector(true); updateDirtyUI();
+  renderRoll(); updateDirtyUI();
 });
 
 // Integrated player: waveform behind the notes, play marker over the roll,
@@ -316,29 +351,37 @@ const fmtTime = (sec) => {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
   return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 };
-function updateReadout() {
-  timeReadout.textContent = `${fmtTime(audioEl.currentTime)} / ${fmtTime(audioEl.duration)}`;
-}
+function updateReadout() {}
 let rafId = null;
 function tick() {
-  updateMarker(); updateReadout();
+  updateMarker();
   if (!audioEl.paused) rafId = requestAnimationFrame(tick);
 }
+function setPlayIcon(icon, label) {
+  playToggle.innerHTML = icon;
+  playToggle.setAttribute("aria-label", label);
+  playToggle.title = label;
+}
 function setPlayLabel() {
-  playToggle.textContent = audioEl.paused ? "▶ Play" : "❚❚ Pause";
+  if (audioEl.paused) setPlayIcon(PLAY_ICON, "Play");
+  else setPlayIcon(PAUSE_ICON, "Pause");
+}
+function setDownloadEnabled(enabled) {
+  downloadEl.classList.toggle("is-disabled", !enabled);
+  downloadEl.setAttribute("aria-disabled", String(!enabled));
 }
 audioEl.addEventListener("play", () => { setPlayLabel(); cancelAnimationFrame(rafId); rafId = requestAnimationFrame(tick); });
-audioEl.addEventListener("pause", () => { cancelAnimationFrame(rafId); setPlayLabel(); updateMarker(); updateReadout(); });
-audioEl.addEventListener("ended", () => { cancelAnimationFrame(rafId); setPlayLabel(); updateMarker(); updateReadout(); });
+audioEl.addEventListener("pause", () => { cancelAnimationFrame(rafId); setPlayLabel(); updateMarker(); });
+audioEl.addEventListener("ended", () => { cancelAnimationFrame(rafId); setPlayLabel(); updateMarker(); });
 audioEl.addEventListener("loadedmetadata", updateReadout);
-audioEl.addEventListener("seeked", () => { updateMarker(); updateReadout(); });
+audioEl.addEventListener("seeked", () => { updateMarker(); });
 // Fingerprint of everything that affects the rendered audio: voice, text and
 // every note's pitch/duration edits. Play regenerates first when it differs
 // from the fingerprint the current audio was rendered with.
 function currentFingerprint() {
   if (!rollState) return null;
   return JSON.stringify({
-    v: voiceSelect.value,
+    v: VOICE,
     t: textInput.value.trim(),
     n: rollState.notes.map((n) => [n.text, n.midi, snapDur(n.durFactor)]),
   });
@@ -364,14 +407,15 @@ function clearPlayer() {
   playerSamples = null; playerKey = null; segments = []; generatedFingerprint = null;
   audioEl.pause();
   audioEl.removeAttribute("src");
-  playToggle.textContent = "▶ Play";
-  timeReadout.textContent = "0:00 / 0:00";
+  setPlayLabel();
+  setDownloadEnabled(false);
   waveCacheKey = "";
   drawWaveform();
   updateMarker();
   updateDirtyUI();
 }
 window.addEventListener("resize", () => { waveCacheKey = ""; renderRoll(); });
+setPlayLabel();
 updateMarker();
 updateDirtyUI();
 
@@ -382,15 +426,9 @@ function loadTts() {
   return ttsPromise;
 }
 
-function setStatus(msg, busy = false) {
-  statusEl.textContent = msg;
-  statusEl.classList.toggle("is-busy", busy);
-  statusEl.classList.remove("is-error");
-}
+function setStatus() {}
 function setError(msg) {
-  statusEl.textContent = msg;
-  statusEl.classList.remove("is-busy");
-  statusEl.classList.add("is-error");
+  console.error(msg);
 }
 
 /**
@@ -400,54 +438,74 @@ function setError(msg) {
  */
 async function createNotes() {
   const text = textInput.value.trim();
-  if (!text) { setError("Type some text first."); textInput.focus(); return null; }
-  const voice = voiceSelect.value;
-  const lang = VOICES.find((v) => v.name === voice)?.lang ?? "en";
-  const timingKey = `${voice}\n${text}`;
+  if (!text) { textInput.focus(); return null; }
+  const timingKey = `${VOICE}\n${text}`;
   const tts = await loadTts();
-  setStatus(`Creating phonemes and notes (${voice}) — the first run also downloads the model and engine…`, true);
   const entries = [];
-  const phonemes = [];
+  const chunkEntriesList = [];
+  const chunkWordLists = [];
   for (const chunk of splitText(text)) {
-    const ph = await phonemize(chunk, lang);
+    const { phonemes: ph, words } = await phonemizeWords(chunk, LANG);
     if (!ph.trim()) continue;
-    phonemes.push(ph);
-    entries.push(...await tts.analyzePhonemes(ph, { voice }));
+    const chunkEntries = await tts.analyzePhonemes(ph, { voice: VOICE });
+    if (chunkEntries.length) {
+      entries.push(...chunkEntries);
+      chunkEntriesList.push(chunkEntries);
+      chunkWordLists.push(words);
+    }
   }
   if (!entries.length) throw new Error("that text produced no phonemes the model can speak");
-  phonemesEl.textContent = phonemes.join("\n");
   const preserve = rollState?.key === timingKey ? rollState.notes : null;
-  buildRoll(entries, timingKey, preserve);
+  buildRoll(entries, timingKey, preserve, chunkEntriesList, chunkWordLists);
   if (playerKey && playerKey !== timingKey) clearPlayer(); // previous audio no longer matches the roll
   updateDirtyUI();
-  return { tts, voice, text, timingKey };
+  return { tts, voice: VOICE, text, timingKey };
 }
 
-createBtn.addEventListener("click", async () => {
-  createBtn.disabled = true;
-  playToggle.disabled = true;
-  try {
-    if (await createNotes()) setStatus("Notes ready — edit the roll, then press Play.");
-  } catch (err) {
-    console.error(err);
-    setError(`Something went wrong: ${err?.message ?? err}`);
-  } finally {
-    createBtn.disabled = false;
-    playToggle.disabled = false;
+let createPromise = null;
+async function autoCreateNotes() {
+  const text = textInput.value.trim();
+  if (!text) return null;
+  const timingKey = `${VOICE}\n${text}`;
+  if (rollState?.key === timingKey) return null;
+  if (createPromise) return createPromise;
+  createPromise = (async () => {
+    playToggle.disabled = true;
+    try {
+      return await createNotes();
+    } catch (err) {
+      console.error(err);
+      setError(`Something went wrong: ${err?.message ?? err}`);
+      return null;
+    } finally {
+      createPromise = null;
+      playToggle.disabled = false;
+      updateDirtyUI();
+    }
+  })();
+  return createPromise;
+}
+
+textInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    autoCreateNotes();
   }
+});
+textInput.addEventListener("blur", () => {
+  autoCreateNotes();
 });
 
 /** Render audio for the current text/voice/roll (creating notes first if stale). */
 async function generateAudio() {
   const text = textInput.value.trim();
-  if (!text) { setError("Type some text first."); textInput.focus(); return false; }
-  const voice = voiceSelect.value;
-  const timingKey = `${voice}\n${text}`;
+  if (!text) { textInput.focus(); return false; }
+  const timingKey = `${VOICE}\n${text}`;
+  if (createPromise) await createPromise;
   playToggle.disabled = true;
-  playToggle.textContent = "Generating…";
-  createBtn.disabled = true;
+  setPlayIcon(SPINNER_ICON, "Generating");
   audioEl.pause();
-  resultEl.hidden = true;
+  setDownloadEnabled(false);
   try {
     // notes first (creates them if the roll is stale/missing), then audio
     const created = rollState?.key === timingKey ? await loadTts() : (await createNotes())?.tts;
@@ -463,34 +521,37 @@ async function generateAudio() {
         }
       }
     }
-    setStatus("Synthesizing…", true);
     const { audio, sampleRate, phonemes, alignment } = await tts.generate(text, {
-      voice, durFactors, f0Targets, seed: 0,
-      onProgress: ({ stage, chunk, chunks }) => {
-        if (chunks > 1) setStatus(`${stage === "phonemize" ? "Phonemizing" : "Synthesizing"} chunk ${chunk} of ${chunks}…`, true);
-      },
+      voice: VOICE, durFactors, f0Targets, seed: 0,
     });
     const blob = toWavBlob(audio, sampleRate);
     audioEl.src = URL.createObjectURL(blob);
     downloadEl.href = audioEl.src;
-    downloadEl.download = `klein-${voice.toLowerCase()}.wav`;
-    phonemesEl.textContent = phonemes.join("\n");
-    metaEl.textContent = `${(audio.length / sampleRate).toFixed(1)} s · 24 kHz mono · generated locally in your browser`;
+    downloadEl.download = `klein-${VOICE.toLowerCase()}.wav`;
+    setDownloadEnabled(true);
     playerSamples = audio;
     playerKey = timingKey;
     buildSegments(alignment);
     playToggle.disabled = false;
-    updateReadout();
     updateMarker();
     try {
       const entries = [];
-      for (const chunkPh of phonemes) entries.push(...await tts.analyzePhonemes(chunkPh, { voice }));
+      const chunkEntriesList = [];
+      const chunkWordLists = [];
+      for (const chunk of splitText(text)) {
+        const { phonemes: ph, words } = await phonemizeWords(chunk, LANG);
+        if (!ph.trim()) continue;
+        const chunkEntries = await tts.analyzePhonemes(ph, { voice: VOICE });
+        if (chunkEntries.length) {
+          entries.push(...chunkEntries);
+          chunkEntriesList.push(chunkEntries);
+          chunkWordLists.push(words);
+        }
+      }
       const preserve = rollState?.key === timingKey ? rollState.notes : null;
-      if (entries.length) buildRoll(entries, timingKey, preserve);
+      if (entries.length) buildRoll(entries, timingKey, preserve, chunkEntriesList, chunkWordLists);
     } catch (err) { console.error("piano-roll analysis failed", err); }
-    resultEl.hidden = false;
     generatedFingerprint = currentFingerprint();
-    setStatus("Done. Play it back, or download the WAV.");
     return true;
   } catch (err) {
     console.error(err);
@@ -500,7 +561,6 @@ async function generateAudio() {
     playToggle.disabled = false;
     setPlayLabel();
     updateDirtyUI();
-    createBtn.disabled = false;
   }
 }
 

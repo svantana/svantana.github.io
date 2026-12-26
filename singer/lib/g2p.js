@@ -457,14 +457,32 @@ async function englishG2P(text) {
   // join: spaces between words, punctuation on the previous word, a space before an opening quote
   let out = "";
   let glue = false;
+  const words = [];
+  let pendingPrefix = "";
   for (const tok of toks) {
     if (tok.skip || !tok.ps) continue;
-    if (tok.t === "“") { out += (out ? " " : "") + "“"; glue = true; continue; }
-    if (tok.punct) { out += tok.ps; continue; }
+    if (tok.t === "“") {
+      out += (out ? " " : "") + "“";
+      pendingPrefix += "“";
+      glue = true;
+      continue;
+    }
+    if (tok.punct) {
+      out += tok.ps;
+      if (words.length) {
+        words[words.length - 1].phonemes += tok.ps;
+        words[words.length - 1].word += tok.t;
+      } else {
+        pendingPrefix += tok.t;
+      }
+      continue;
+    }
     out += (out && !glue ? " " : "") + tok.ps;
+    words.push({ word: pendingPrefix + tok.t, phonemes: pendingPrefix + tok.ps });
+    pendingPrefix = "";
     glue = false;
   }
-  return out.trim();
+  return { phonemes: out.trim(), words };
 }
 
 // ------------------------------------------------------------------------------------------------ public
@@ -472,6 +490,13 @@ export const LANGUAGES = { en: "en-us" };
 
 /** Phonemes for English `text`. Loads the dictionary on first use. */
 export async function phonemize(text, lang = "en") {
+  if (!(lang in LANGUAGES)) throw new Error(`unsupported language "${lang}" (only English is supported)`);
+  await initLexicon();
+  return (await englishG2P(text)).phonemes;
+}
+
+/** Phonemes and aligned original English words for `text`. Loads the dictionary on first use. */
+export async function phonemizeWords(text, lang = "en") {
   if (!(lang in LANGUAGES)) throw new Error(`unsupported language "${lang}" (only English is supported)`);
   await initLexicon();
   return englishG2P(text);

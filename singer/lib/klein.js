@@ -4,9 +4,9 @@
 // onnxruntime-node -> the vendored onnxruntime-web 1.12.1 wasm build, and
 // fs paths -> fetch URLs relative to this module. Inference code is upstream's.
 
-import { phonemize } from "./g2p.js";
+import { phonemize, phonemizeWords } from "./g2p.js";
 
-export { phonemize };
+export { phonemize, phonemizeWords };
 
 const MAX_TOKENS = 510; // phoneme tokens per chunk (plus the two boundary tokens)
 const PAUSE_SECONDS = 0.12; // silence between sentence chunks (same as the Space)
@@ -145,6 +145,89 @@ export function syllabify(entries) {
     i = groupEnd;
   }
   return out;
+}
+
+const KEEP_ONSET_DIGRAPHS = new Set([
+  "ch", "sh", "th", "ph", "wh", "ng", "ck", "qu",
+  "st", "tr", "br", "cr", "dr", "fr", "gr", "pr",
+  "bl", "cl", "fl", "gl", "pl", "sl", "sw", "tw",
+]);
+
+/**
+ * Split an English word into `count` displayable syllables matching the
+ * phoneme syllable count from `syllabify()`. Preserves leading/trailing
+ * punctuation on the first/last parts.
+ */
+export function splitWordIntoSyllables(word, count) {
+  if (count <= 1) return [word];
+  const m = word.match(/^([^A-Za-z0-9]*)([\s\S]*?)([^A-Za-z0-9]*)$/);
+  const prefix = m ? m[1] : "";
+  const core = m ? m[2] : word;
+  const suffix = m ? m[3] : "";
+  if (!core) {
+    const out = Array(count).fill("");
+    out[0] = word;
+    return out;
+  }
+  // Hyphenated compound matching syllable count
+  const hyphenParts = core.split("-");
+  if (hyphenParts.length === count && hyphenParts.every((p) => p.length > 0)) {
+    return hyphenParts.map((p, i) => (i === 0 ? prefix : "") + p + (i === count - 1 ? suffix : ""));
+  }
+  // Find vowel clusters in `core`
+  const clusters = [];
+  const re = /[aeiouyAEIOUY]+/g;
+  let vm;
+  while ((vm = re.exec(core))) {
+    clusters.push([vm.index, vm.index + vm[0].length]);
+  }
+  // Drop trailing silent 'e' when there are more vowel clusters than syllables
+  while (clusters.length > count) {
+    const last = clusters[clusters.length - 1];
+    const isSilentE = last[1] === core.length && /^[eE]$/.test(core.slice(last[0], last[1]));
+    if (isSilentE) clusters.pop();
+    else break;
+  }
+  // If still too many clusters, merge the last extra ones
+  while (clusters.length > count) {
+    const last = clusters.pop();
+    clusters[clusters.length - 1][1] = last[1];
+  }
+
+  let parts;
+  if (clusters.length === count) {
+    const cuts = [0];
+    for (let i = 0; i < count - 1; i++) {
+      const nEnd = clusters[i][1];
+      const nextStart = clusters[i + 1][0];
+      const consCount = nextStart - nEnd;
+      let cut = nextStart;
+      if (consCount === 1) {
+        cut = nextStart - 1;
+      } else if (consCount >= 2) {
+        const pair = core.slice(nextStart - 2, nextStart).toLowerCase();
+        cut = KEEP_ONSET_DIGRAPHS.has(pair) ? nextStart - 2 : nextStart - 1;
+        if (cut < nEnd) cut = nEnd;
+      }
+      cuts.push(Math.max(cuts[cuts.length - 1] + 1, cut));
+    }
+    cuts.push(core.length);
+    parts = [];
+    for (let i = 0; i < count; i++) parts.push(core.slice(cuts[i], cuts[i + 1]));
+  } else if (core.length >= count * 2) {
+    parts = [];
+    for (let i = 0; i < count; i++) {
+      const a = Math.round((i * core.length) / count);
+      const b = Math.round(((i + 1) * core.length) / count);
+      parts.push(core.slice(a, b));
+    }
+  } else {
+    parts = Array(count).fill("");
+    parts[0] = core;
+  }
+  parts[0] = prefix + parts[0];
+  parts[parts.length - 1] += suffix;
+  return parts;
 }
 
 /** Load the vendored onnxruntime-web glue script (sets globalThis.ort); the .wasm is fetched by ort itself. */
