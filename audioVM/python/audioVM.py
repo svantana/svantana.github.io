@@ -275,6 +275,8 @@ class VM:
         # Implicit host source, analogous to vm.transport().  It is block-rate
         # and contains the current internal processing block duration.
         self.timestep = Operator(self, "const", "timestep")
+        # Implicit host source containing the audio sample rate in Hz.
+        self.samplerate = Operator(self, "const", "samplerate")
         self.settings = {}
 
     def add(self, path, controls=None, name=None, *, midi=None, inputs=None, _child=None):

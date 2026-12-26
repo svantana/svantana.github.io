@@ -504,6 +504,22 @@ int main() {
         return 1;
     }
 
+    // samplerate is an implicit block-rate host source exposing the sample rate in Hz.
+    AudioVM::Processor samplerateProcessor;
+    samplerateProcessor.setup(48000.f, 0, 1, 4);
+    samplerateProcessor.loadFromJSON(R"({"version":1,"blocksize":4,"program":[
+        {"type":"toAudio","id":"signal","input":"samplerate"},
+        {"type":"audioOut","id":"out","input":"signal"}
+    ]})");
+    float samplerateOutput[6]{};
+    float* samplerateOutputs[] = {samplerateOutput};
+    samplerateProcessor.process(nullptr, samplerateOutputs, 6);
+    if (std::abs(samplerateOutput[0] - 48000.f) > 1e-3f ||
+        std::abs(samplerateOutput[5] - 48000.f) > 1e-3f) {
+        std::cerr << "samplerate did not expose the host sample rate\n";
+        return 1;
+    }
+
     AudioVM::Processor transportProcessor;
     transportProcessor.setup(16.f, 1, 1, 16);
     transportProcessor.loadFromJSON(R"({"version":1,"program":[

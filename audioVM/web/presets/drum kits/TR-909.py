@@ -15,7 +15,7 @@ onset = kit.kick.onset
 envA = vm.op("envExp", {"reset": onset, "decay": (.005 + 0.6 * unitLength)})
 with vm.when(envA > 1e-3):
   envF = vm.op("envExp", {"reset": onset, "decay": 0.02})
-  freq = (48 + 110 * envF) * (.5 + unitPitch)
+  freq = (48 + 120 * envF) * (.5 + unitPitch)
   sin  = vm.op("oscShape", {"frequency": freq, "shape": unitShape, "reset": onset})
   mix += sin * (envA * 0.75)
 
@@ -23,15 +23,13 @@ with vm.when(envA > 1e-3):
 onset = kit.rimshot.onset
 envA = vm.op("envExp", {"reset": onset, "decay": (.03 + 0.3 * unitLength)})
 with vm.when(envA > 1e-3):
-  env500 = vm.op("envExp", {"reset": onset, "decay": 0.026})
-  env220 = vm.op("envExp", {"reset": onset, "decay": 0.097})
-  env1000 = vm.op("envExp", {"reset": onset, "decay": 0.013})
-  p500 = vm.op("oscSin", {"frequency": 500, "reset": onset})
-  p220 = vm.op("oscSin", {"frequency": 220, "reset": onset})
-  p1000 = vm.op("oscSin", {"frequency": 1000, "reset": onset})
+  D, S = [[220, 97, .45], [500, 26, .9], [1000, 13, .5]], []
+  for d in D:
+    e = vm.op("envExp", {"reset": onset, "decay": d[1] * 1e-3}) * d[2]
+    S += [vm.op("oscSin", {"frequency": d[0], "reset": onset}) * e]
   clickEnv = vm.op("envExp", {"reset": onset, "decay": 0.0015})
   click = vm.op("filterHP", {"frequency": 2500, "Q": 0.5, "reset": onset})(noise)
-  rim = p500 * (env500 * 0.9) + p220 * (env220 * 0.45) + p1000 * (env1000 * 0.5) + click * (clickEnv * 0.2)
+  rim = sum(S) + click * (clickEnv * 0.2)
   rim = vm.op("saturation", {"pre-gain": 2.0, "post-gain": 0.6})(rim)
   rim = vm.op("filterHP", {"frequency": 200, "Q": 0.5, "reset": onset})(rim * envA)
   mix += rim
@@ -47,7 +45,7 @@ with vm.when(envA > 1e-3):
   sin2 = vm.op("oscShape", {"frequency": 1.97 * freq, "shape": unitShape, "reset": onset})
   # snappy: high-passed noise combined with a low-pass/band path, as drawn
   envN = vm.op("envExp", {"reset": onset, "decay": (.01 + 0.5 * unitLength)})
-  noiBP = vm.op("filterBP", {"frequency": 6e3, "Q": 0.8, "reset": onset})(noise)
+  noiBP = vm.op("filterBP", {"frequency": 6e3, "Q": 0.3, "reset": onset})(noise)
   mix += sin * (envA * 0.45) + sin2 * (env2 * 0.2) + noiBP * envN
 
 # clap: shared noise through a band-pass, burst envelope (ENV1 generator)
@@ -73,19 +71,19 @@ for t in range(3):
     click = vm.op("filterHP", {"frequency": 800 + 400 * t, "Q": 0.5, "reset": onset})(noise)
     mix += sin * envA + sin2 * (env2 * 0.3) + click * (clickEnv * 0.35)
 
-# hi-hats: sampled on the real machine; closed/open share data and choke,
-# only the decay differs (see header). Approximated with filtered noise.
+# hi-hat: FM+noise approximation of samples
 ch_on, oh_on = kit.chh.onset, kit.ohh.onset
-hatOpen = vm.value(0)
-with vm.when(oh_on):
-  hatOpen.write(1)
-with vm.when(ch_on):
-  hatOpen.write(0)
+hatOpen = vm.value()
+hatOpen.write(((hatOpen + oh_on) > 0) * (ch_on == 0))
 
-envA = vm.op("envExp", {"reset": ch_on + oh_on, "decay": (.01 + hatOpen * (0.12 + 0.6 * unitLength) + 0.04 * unitLength)})
+envA = vm.op("envExp", {"reset": ch_on + oh_on, "decay": (.02 + hatOpen * (0.2 + 0.8 * unitLength) + 0.04 * unitLength)})-0.1
 with vm.when(envA > 1e-3):
-  hhHP = vm.op("filterHP", {"frequency": 9e3, "Q": 0.5, "reset": ch_on + oh_on})(noise)
-  mix += hhHP * (envA * 0.3)
+  noi = vm.op("oscNoise")
+  noiLP = vm.op("filterLP", {"frequency": 100, "Q": 1})(noi)
+  sin1 = vm.op("oscFM", {"frequency": 1530})(noiLP)
+  fm = vm.op("oscFM", {"frequency": 3545})(2*sin1)
+  hp = vm.op("filterHP", {"frequency": 500, "Q": 0.5})(fm + noi)
+  mix += hp * (envA * 0.2)
 
 # crash: sampled, envelope baked into the ROM; long bright wash
 onset = kit.crash.onset

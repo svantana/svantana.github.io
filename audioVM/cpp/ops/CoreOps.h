@@ -202,6 +202,12 @@ struct TimestepIn : public BlockRateOp {
         return dir == Port::Out ? "output" : "";
     }
 };
+struct SamplerateIn : public BlockRateOp {
+    int getNumPorts(Port::Dir dir) override { return dir == Port::Out ? 1 : 0; }
+    std::string getPortName(Port::Dir dir, int) override {
+        return dir == Port::Out ? "output" : "";
+    }
+};
 struct PolyStart : public BlockRateOp {
     enum In { NumVoices, TimeOut, NumInputs };
     int getNumPorts(Port::Dir dir) override { return (dir == Port::In) ? NumInputs : 0; }

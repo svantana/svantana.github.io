@@ -23,7 +23,7 @@ with vm.poly(count=8, timeOut=None) as voice:
   fbGain = .8 + 0.1 * pSustain + 0.1 * midi.gate 
   lag = (2**(69/12)/440) * (2**(-1/12)) ** midi.note
   lfo = vm.op("lfo", {"rate":pVibHz})
-  lagMod = lag * (1 + 0.001 * pVibCent * lfo) / (1 + 0.4*pStiff)
+  lagMod = lag * (1 + 0.001 * pVibCent * lfo) / (1 + .75*pStiff)
   delay = vm.delay({"time": lagMod, "gain": fbGain, "cutoff": dampFreq, "max": 0.1})
   ap = vm.op("filterAP", {"frequency": 1/(pStiff*lag+1e-20), "Q": .5})(delay)
   sum = vm.op("buffer")

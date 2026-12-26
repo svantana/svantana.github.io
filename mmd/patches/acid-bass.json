@@ -11,7 +11,7 @@
 		{"type": "control", "id": "glide", "input": 0.1, "range": [0, 1]},
 		{"type": "control", "id": "drive", "input": 0.1, "range": [0.1, 10]},
 		{"type": "envADSR", "id": "envADSR1", "input": {"gate": "midi.gate", "a": 0.01, "d": 4, "s": 0.1, "r": 0.05}},
-		{"type": "envExp", "id": "envExp1", "input": {"gate": "midi.gate", "decay": "decay"}},
+		{"type": "envExp", "id": "envExp1", "input": {"reset": "midi.onset", "decay": "decay"}},
 		{"type": "value", "id": "value1", "input": 0},
 		{"type": "value", "id": "value2", "input": "value1"},
 		{"type": "greaterEqual", "id": "greaterEqual1", "input": ["value2", "midi.gate"]},

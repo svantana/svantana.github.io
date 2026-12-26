@@ -119,6 +119,7 @@ private:
         int mMidiOutputId = -1;
         int mTransportInId = -1;
         int mTimestepInId = -1;
+        int mSamplerateInId = -1;
     };
     Program mProgram;
     std::string mLoadedJSON;

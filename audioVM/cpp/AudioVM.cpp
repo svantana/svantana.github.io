@@ -122,6 +122,7 @@ Processor::Processor()
     registerType("kitPad", make<KitPad>(), "Provides a named drum pad's onset and velocity from the runtime drum map.");
     registerType("transportIn", make<TransportIn>(), "Provides transport tempo, beat position, play state, and loop length.");
     registerType("timestepIn", make<TimestepIn>(), "Provides the current processing block duration in seconds.");
+    registerType("samplerateIn", make<SamplerateIn>(), "Provides the audio sample rate in Hz.");
     registerType("polyStart", make<PolyStart>(), "Begins a polyphonic voice-processing region.");
     registerType("polyEnd", make<PolyEnd>(), "Ends a polyphonic voice-processing region.");
     registerType("voiceKill", make<VoiceKill>(), "Retires a voice after a condition remains true for a duration.");
@@ -306,6 +307,7 @@ int Processor::addOperator(std::string operatorId, std::vector<int> inputIds) {
     entry.mProcess = dynamic_cast<ConstOp*>(entry.op.get()) == nullptr &&
         dynamic_cast<Control*>(entry.op.get()) == nullptr &&
         dynamic_cast<TimestepIn*>(entry.op.get()) == nullptr &&
+        dynamic_cast<SamplerateIn*>(entry.op.get()) == nullptr &&
         dynamic_cast<MidiBuffer*>(entry.op.get()) == nullptr &&
         dynamic_cast<TransportIn*>(entry.op.get()) == nullptr &&
         dynamic_cast<AudioIn*>(entry.op.get()) == nullptr &&
@@ -407,6 +409,7 @@ bool Processor::compileProgram() {
     mProgram.mKitPadBindings.clear();
     mProgram.mTransportInId = -1;
     mProgram.mTimestepInId = -1;
+    mProgram.mSamplerateInId = -1;
     mProgram.mFirstProcessIndex = static_cast<int>(mProgram.list.size());
     for (int index = 0; index < static_cast<int>(mProgram.list.size()); ++index) {
         if (mProgram.list[index].mProcess) {
@@ -470,6 +473,9 @@ bool Processor::compileProgram() {
         }
         if (dynamic_cast<TimestepIn*>(entry.op.get())) {
             mProgram.mTimestepInId = n;
+        }
+        if (dynamic_cast<SamplerateIn*>(entry.op.get())) {
+            mProgram.mSamplerateInId = n;
         }
     }
     std::map<int, int> nextKitNoteClass;
@@ -943,6 +949,8 @@ void Processor::loadFromJSON(std::string jsonString) {
         mCompiler.mIdToIndex.emplace("transport.loopBeats", transportInId + TransportIn::LoopBeats);
         const int timestepInId = addOperator("timestepIn");
         mCompiler.mIdToIndex.emplace("timestep", timestepInId);
+        const int samplerateInId = addOperator("samplerateIn");
+        mCompiler.mIdToIndex.emplace("samplerate", samplerateInId);
 
         for (size_t index = 0; index < program.size(); ++index) {
             const picojson::value& node = program[index];
@@ -1165,7 +1173,8 @@ std::string Processor::getOpListAsJSON() {
     for (const Entry& entry : mProgram.list) {
         if (entry.mType != "midiIn" &&
             dynamic_cast<const TransportIn*>(entry.op.get()) == nullptr &&
-            dynamic_cast<const TimestepIn*>(entry.op.get()) == nullptr && !entry.mId.empty()) {
+            dynamic_cast<const TimestepIn*>(entry.op.get()) == nullptr &&
+            dynamic_cast<const SamplerateIn*>(entry.op.get()) == nullptr && !entry.mId.empty()) {
             usedIds.emplace(entry.mId, true);
         }
     }
@@ -1201,6 +1210,10 @@ std::string Processor::getOpListAsJSON() {
             sourceIds.emplace(entry.mIndex, "timestep");
             continue;
         }
+        if (dynamic_cast<const SamplerateIn*>(entry.op.get()) != nullptr) {
+            sourceIds.emplace(entry.mIndex, "samplerate");
+            continue;
+        }
         std::string id = entry.mId;
         if (id.empty()) {
             do {
@@ -1215,7 +1228,8 @@ std::string Processor::getOpListAsJSON() {
         // MIDI is represented by audioVM.py as the implicit midi.* sources.
         if (entry.mType == "midiIn" ||
             dynamic_cast<const TransportIn*>(entry.op.get()) != nullptr ||
-            dynamic_cast<const TimestepIn*>(entry.op.get()) != nullptr) {
+            dynamic_cast<const TimestepIn*>(entry.op.get()) != nullptr ||
+            dynamic_cast<const SamplerateIn*>(entry.op.get()) != nullptr) {
             continue;
         }
 
@@ -1400,7 +1414,7 @@ std::string Processor::getGeneratedOperatorCode(const std::string& className) co
     }
     const auto isUnusedImplicitSource = [&](int index) {
         const std::string& type = mProgram.list[index].mType;
-        return !referenced[index] && (type == "midiIn" || type == "transportIn" || type == "timestepIn");
+        return !referenced[index] && (type == "midiIn" || type == "transportIn" || type == "timestepIn" || type == "samplerateIn");
     };
 
     std::vector<int> audioInputs, controls, audioOutputs, toAudioNodes;
@@ -1868,6 +1882,9 @@ void Processor::updateBlockSources(int numSamples) {
     if (mProgram.mTimestepInId >= 0) {
         mProgram.list[mProgram.mTimestepInId].mOutputs[0].set(
             static_cast<float>(numSamples) / mSamplerate);
+    }
+    if (mProgram.mSamplerateInId >= 0) {
+        mProgram.list[mProgram.mSamplerateInId].mOutputs[0].set(mSamplerate);
     }
 }
 
