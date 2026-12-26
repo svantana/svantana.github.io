@@ -86,7 +86,7 @@ public:
     }
     Coefs getCoefs(Buffer *i) {
         float f = i[FreqHz].value() / mSamplerate;
-        return getCoefs(f, i[Q].value());
+        return getCoefs(f, i[Q].valueOrDefault(0.8409f)); // 0.5^0.25 = 0.8409
     }
     Coefs getCoefStep(Coefs &C, Coefs &T) const {
         float s = 1.f / mBlockSize;
