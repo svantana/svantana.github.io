@@ -54,8 +54,33 @@ class AudioVMProcessor extends AudioWorkletProcessor {
     this.clickEnv = 0;
     this.clickPhase = 0;
     this.clickFreq = 1000;
+    this.fadeSamplesTotal = Math.max(1, Math.round(sampleRate * 0.004));
+    this.fadeSamplesRemaining = 0;
     this.port.onmessage = event => this.handleMessage(event.data);
     this.port.postMessage({ type: 'status', message: 'Audio worklet ready' });
+  }
+
+  applyTransport(processor, transport) {
+    if (Number.isFinite(transport.bpm)) {
+      this.transportBpm = transport.bpm;
+      this.wasm._audiovm_set_bpm(processor, transport.bpm);
+    }
+    if (typeof transport.play === 'boolean') {
+      this.transportPlay = transport.play;
+      if (!transport.play) this.lastBeatIndex = -1;
+      this.wasm._audiovm_set_play(processor, transport.play ? 1 : 0);
+    }
+    if (Number.isFinite(transport.beatPos)) {
+      this.lastBeatIndex = -1;
+      this.wasm._audiovm_set_beat_pos(processor, transport.beatPos);
+    }
+    if (Number.isFinite(transport.loopBeats)) {
+      this.transportLoopBeats = transport.loopBeats;
+      this.wasm._audiovm_set_loop(processor, transport.loopBeats);
+    }
+    if (Number.isFinite(transport.metronome)) {
+      this.metronomeVolume = Math.max(0, Math.min(1, transport.metronome));
+    }
   }
 
   writeString(text) {
@@ -114,6 +139,17 @@ class AudioVMProcessor extends AudioWorkletProcessor {
           this.wasm._audiovm_destroy(nextProcessor);
           throw new Error(errorMessage || 'AudioVM rejected the patch.');
         }
+        if (Array.isArray(message.controls)) {
+          const numControls = this.wasm._audiovm_get_num_controls(nextProcessor);
+          for (const [index, value] of message.controls) {
+            if (Number.isInteger(index) && index >= 0 && index < numControls && Number.isFinite(value)) {
+              this.wasm._audiovm_set_control_value(nextProcessor, index, value);
+            }
+          }
+        }
+        if (message.transport) {
+          this.applyTransport(nextProcessor, message.transport);
+        }
         if (!this.inputPointer) {
           this.inputPointer = this.wasm._malloc(this.blockSize * this.inputChannels * 4);
         }
@@ -122,6 +158,7 @@ class AudioVMProcessor extends AudioWorkletProcessor {
         }
         const previousProcessor = this.processor;
         this.processor = nextProcessor;
+        this.fadeSamplesRemaining = this.fadeSamplesTotal;
         if (previousProcessor) this.wasm._audiovm_destroy(previousProcessor);
         this.heap = new Float32Array(this.wasm.HEAPU8.buffer);
         this.lastBeatIndex = -1;
@@ -133,26 +170,7 @@ class AudioVMProcessor extends AudioWorkletProcessor {
       } else if (message.type === 'midi' && this.processor) {
         this.wasm._audiovm_midi_event(this.processor, message.status, message.data1, message.data2);
       } else if (message.type === 'transport' && this.processor) {
-        if (Number.isFinite(message.bpm)) {
-          this.transportBpm = message.bpm;
-          this.wasm._audiovm_set_bpm(this.processor, message.bpm);
-        }
-        if (typeof message.play === 'boolean') {
-          this.transportPlay = message.play;
-          if (!message.play) this.lastBeatIndex = -1;
-          this.wasm._audiovm_set_play(this.processor, message.play ? 1 : 0);
-        }
-        if (Number.isFinite(message.beatPos)) {
-          this.lastBeatIndex = -1;
-          this.wasm._audiovm_set_beat_pos(this.processor, message.beatPos);
-        }
-        if (Number.isFinite(message.loopBeats)) {
-          this.transportLoopBeats = message.loopBeats;
-          this.wasm._audiovm_set_loop(this.processor, message.loopBeats);
-        }
-        if (Number.isFinite(message.metronome)) {
-          this.metronomeVolume = Math.max(0, Math.min(1, message.metronome));
-        }
+        this.applyTransport(this.processor, message);
       }
     } catch (cause) {
       this.port.postMessage({ type: 'error', requestId: message.requestId, message: cause.message || String(cause) });
@@ -182,9 +200,21 @@ class AudioVMProcessor extends AudioWorkletProcessor {
     }
     const beatStart = this.wasm._audiovm_get_beat_pos(this.processor);
     this.wasm._audiovm_process(this.processor, this.inputPointer, this.outputPointer, frames, this.inputChannels, this.outputChannels);
+    if (heap.buffer !== this.wasm.HEAPU8.buffer) {
+      heap = this.heap = new Float32Array(this.wasm.HEAPU8.buffer);
+    }
     for (let channel = 0; channel < output.length; ++channel) {
       const offset = (this.outputPointer >> 2) + channel * frames;
       output[channel].set(heap.subarray(offset, offset + frames));
+    }
+    if (this.fadeSamplesRemaining > 0) {
+      for (let i = 0; i < frames && this.fadeSamplesRemaining > 0; ++i) {
+        const gain = 1 - this.fadeSamplesRemaining / this.fadeSamplesTotal;
+        for (let channel = 0; channel < output.length; ++channel) {
+          output[channel][i] *= gain;
+        }
+        --this.fadeSamplesRemaining;
+      }
     }
     if ((this.transportPlay && this.metronomeVolume > 0) || this.clickEnv > 1e-4) {
       const beatsPerSample = this.transportPlay ? this.transportBpm / (60 * sampleRate) : 0;

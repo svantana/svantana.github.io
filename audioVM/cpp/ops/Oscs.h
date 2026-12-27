@@ -365,7 +365,8 @@ private:
     int mSamplesSinceInit = 0;
     float mSamplerate;
     
-#ifndef NDEBUG
+#define DETECT_DC DEBUG
+#if DETECT_DC
     struct DC_Detector {
         static const int BufSize = 1<<12;
         float buf[BufSize] = {0}, lp1=0, lp2=0;
@@ -518,6 +519,7 @@ void Voice::Osc::render_add(Voice &V, float **outBufs, int numSamples, int numCh
         DEBUGCHECK(mOscPhase > -0.01f && mOscPhase <= 1.0001f);
     }
 }
+
 void Voice::resetVoiceSoft(float reset_amount) {
     for (int o = 0; o < MaxNumOscillators; o++) {
         m_osc_states[o].m_params = m_params + osc_parameter_index(o);
@@ -531,7 +533,7 @@ void Voice::resetVoiceSoft(float reset_amount) {
             mRenderBufs[ch][i] = 0;
         }
         mRenderBufPos = 0;
-#ifndef NDEBUG
+#if DETECT_DC
         mDC_Detectors[ch].reset();
 #endif
     }
@@ -574,7 +576,7 @@ void Voice::render(float **outBufs, int numSamples, int numChannels) {
     float f0Scale = (1 + std::max(0.f, -uPulse)) / std::max(.01f, uWidth);
     float filtF0 = oscF0 * f0Scale;
     FilterCoefs coefTrg;
-    float uInt = std::min(1.f, 2 - 2*color), integralScale = 4 * uInt * uInt * uInt;
+    float uInt = std::min(1.f, 2 - 2*color), integralScale = 3 * uInt * uInt * uInt;
     float p2 = .5f / (.5f + filtF0), pHi = -.5f;
     coefTrg.p1 =  integralScale / (integralScale + filtF0);
     coefTrg.p2 = pHi + (p2-pHi) * std::max(0.f, 1-2*color) - .25f * (1 - uInt);
@@ -617,7 +619,7 @@ void Voice::render(float **outBufs, int numSamples, int numChannels) {
     mRenderBufPos += numSamples;
     mSamplesSinceInit += numSamples;
     
-#ifdef DEBUG // detect DC
+#if DETECT_DC // detect DC
     for (int ch = 0; ch < numChannels; ch++) {
         DC_Detector &DC = mDC_Detectors[ch];
         const float kCoefDC = .1f * std::min(.1f, oscF0);
@@ -640,7 +642,7 @@ void Voice::render(float **outBufs, int numSamples, int numChannels) {
 
 class OscAnalog : public Operator {
 public:
-    enum In { FreqHz, NoteNumber, Color, PulseAmount, PulseWidth, UnisonCount, UnisonCents, Gain, Stereo, Reset, NumInputs };
+    enum In { FreqHz, NoteNumber, Color, PulseAmount, PulseWidth, SyncNote, SyncAmount, UnisonCount, UnisonCents, Gain, Stereo, Reset, NumInputs };
     enum Out { Output, NumOutputs };
 
     OscAnalog() {}
@@ -650,7 +652,7 @@ public:
         return dir == Port::In ? NumInputs : NumOutputs;
     }
     std::string getPortName(Port::Dir dir, int index) override {
-        static const cStr inputs[] = {"frequency", "note", "color", "pulse amount", "pulse width", "unison count", "unison spread", "gain", "stereo", "reset"};
+        static const cStr inputs[] = {"frequency", "note", "color", "pulse amount", "pulse width", "sync note", "sync amount",  "unison count", "unison spread", "gain", "stereo", "reset"};
         static const cStr outputs[] = {"output"};
         return dir == Port::In ? inputs[index] : outputs[index];
     }
@@ -676,6 +678,8 @@ public:
         P[Voice::Color] = ins[Color].valueOrDefault(0.5f);
         P[Voice::PulseAmount] = ins[PulseAmount].value();
         P[Voice::PulseWidth] = .01f + .98f * ins[PulseWidth].valueOrDefault(0.5f);
+        P[Voice::SyncFreq] = convertNoteToHz(ins[SyncNote].value()) / mSamplerate;
+        P[Voice::SyncAmount] = ins[SyncAmount].value();
         
         float unisonCount = std::clamp(ins[UnisonCount].value(), 1.f, static_cast<float>(Voice::MaxNumOscillators));
         float unisonScale = exp2f(ins[UnisonCents].value() / 1200);
