@@ -20,6 +20,7 @@ bool checkGain(const char* name) {
         float q = std::sqrt(gain);
         AudioVM::Buffer in[] = {input, &hz, &q, &reset, &compensate};
         in[FilterLP::NumInputs].connected = true;
+        in[FilterLP::Q].connected = true;
         AudioVM::Buffer out[] = {output};
         double inputEnergy = 0, outputEnergy = 0;
         for (int block = 0; block < 6000; ++block) {
