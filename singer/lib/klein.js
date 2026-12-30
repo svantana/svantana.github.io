@@ -96,7 +96,7 @@ export function toWavBlob(audio, sampleRate) {
 // belong to the syllable of the following vowel. A word with no vowel is one
 // syllable. Returns [{start, end, text, ms, f0Hz}] over entry indices, where
 // f0Hz is the median of the syllable entries' f0Hz (0 if none voiced).
-const VOWEL_CHARS = new Set("AIOQWYaiuæɑɒɔəɛɜɪʊʌᵻɐeyøœ"); // incl. FR/IT e, y, ø, œ
+const VOWEL_CHARS = new Set("AIOQWYaiuæɑɒɔəɛɜɪʊʌᵻɐᵊeyøœ"); // incl. ᵊ (syllabic l/n) and FR/IT e, y, ø, œ
 const STRESS_CHARS = new Set(["ˈ", "ˌ"]);
 export function syllabify(entries) {
   const out = [];
@@ -230,31 +230,22 @@ export function splitWordIntoSyllables(word, count) {
   return parts;
 }
 
-/** Load the vendored onnxruntime-web glue script (sets globalThis.ort); the .wasm is fetched by ort itself. */
-async function loadOrt(onProgress) {
-  if (globalThis.ort) return globalThis.ort;
-  onProgress?.("Loading the ONNX Runtime Web engine…");
-  const url = new URL("../engine/ort.wasm.min.js", import.meta.url).href;
-  await new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = url;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(`could not load ${url}`));
-    document.head.appendChild(s);
-  });
-  return globalThis.ort;
-}
-
-export class KleinTTS {
-  /**
-   * Load ../model/{model.json,encoder.onnx,prosody.onnx,decoder.onnx} into wasm
-   * inference sessions. The stock decoder.onnx is split at the prosody boundary
-   * (see README): prosody.onnx emits aligned features + [f0/100, log-energy],
-   * which lets us scale F0 before the decoder stage. `onProgress(stage)`
-   * reports human-readable loading stages.
-   */
-  static async load(onProgress) {
-    const ort = await loadOrt(onProgress);
+/** Load the vendored onnxruntime-web glue script and unpack ort-wasm.wasm.gz once. */
+let ortInitPromise = null;
+export function ensureOrt(onProgress) {
+  ortInitPromise ??= (async () => {
+    if (!globalThis.ort) {
+      onProgress?.("Loading the ONNX Runtime Web engine…");
+      const url = new URL("../engine/ort.wasm.min.js", import.meta.url).href;
+      await new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = url;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error(`could not load ${url}`));
+        document.head.appendChild(s);
+      });
+    }
+    const ort = globalThis.ort;
     // Only the plain (non-SIMD, single-threaded) wasm backend is vendored,
     // gzipped (engine/ort-wasm.wasm.gz, ~2 MB in the repo): no COOP/COEP
     // headers or SharedArrayBuffer needed, so it runs from any static host.
@@ -268,6 +259,21 @@ export class KleinTTS {
     ort.env.wasm.wasmPaths = { "ort-wasm.wasm": wasmBlobUrl };
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.simd = false;
+    return ort;
+  })();
+  return ortInitPromise;
+}
+
+export class KleinTTS {
+  /**
+   * Load ../model/{model.json,encoder.onnx,prosody.onnx,decoder.onnx} into wasm
+   * inference sessions. The stock decoder.onnx is split at the prosody boundary
+   * (see README): prosody.onnx emits aligned features + [f0/100, log-energy],
+   * which lets us scale F0 before the decoder stage. `onProgress(stage)`
+   * reports human-readable loading stages.
+   */
+  static async load(onProgress) {
+    const ort = await ensureOrt(onProgress);
 
     onProgress?.("Loading the model (1.9 MB)…");
     const base = new URL("../model/", import.meta.url).href;
@@ -275,16 +281,11 @@ export class KleinTTS {
     if (!infoRes.ok) throw new Error(`could not load model.json: HTTP ${infoRes.status}`);
     const info = await infoRes.json();
     const opts = { executionProviders: ["wasm"] };
-    let encoder, prosody, decoder;
-    try {
-      [encoder, prosody, decoder] = await Promise.all([
-        ort.InferenceSession.create(base + "encoder.onnx", opts),
-        ort.InferenceSession.create(base + "prosody.onnx", opts),
-        ort.InferenceSession.create(base + "decoder.onnx", opts),
-      ]);
-    } finally {
-      URL.revokeObjectURL(wasmBlobUrl);
-    }
+    const [encoder, prosody, decoder] = await Promise.all([
+      ort.InferenceSession.create(base + "encoder.onnx", opts),
+      ort.InferenceSession.create(base + "prosody.onnx", opts),
+      ort.InferenceSession.create(base + "decoder.onnx", opts),
+    ]);
     return new KleinTTS(info, encoder, prosody, decoder, ort);
   }
 

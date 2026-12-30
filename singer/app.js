@@ -3,9 +3,9 @@
 // the browser. Nothing is sent to a server.
 
 import { KleinTTS, VOICES, toWavBlob, syllabify, splitText, phonemizeWords, splitWordIntoSyllables } from "./lib/klein.js";
+import { MicroVocaTTS } from "./lib/micro-voca.js";
 
-const VOICE = "Sarah";
-const LANG = VOICES.find((v) => v.name === VOICE)?.lang ?? "en";
+const LANG = VOICES[0]?.lang ?? "en";
 
 const PLAY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>`;
 const PAUSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>`;
@@ -20,7 +20,19 @@ const waveCanvas = $("#waveform");
 const playMarker = $("#play-marker");
 const pitchTip = $("#note-pitch-tip");
 const playToggle = $("#play-toggle");
+const voiceSelect = $("#voice-select");
 const timingReset = $("#timing-reset");
+
+function currentSelection() {
+  const raw = voiceSelect?.value || "klein:Sarah";
+  const sep = raw.indexOf(":");
+  if (sep < 0) return { synth: "klein", voice: raw };
+  return { synth: raw.slice(0, sep), voice: raw.slice(sep + 1) };
+}
+function selectionKey(text) {
+  const { synth, voice } = currentSelection();
+  return `${synth}:${voice}\n${text}`;
+}
 
 textInput.value = "This is klein T T S, a two megabyte voice model";
 
@@ -466,8 +478,10 @@ function setDownloadEnabled(enabled) {
 // from the fingerprint the current audio was rendered with.
 function currentFingerprint() {
   if (!rollState) return null;
+  const { synth, voice } = currentSelection();
   return JSON.stringify({
-    v: VOICE,
+    s: synth,
+    v: voice,
     t: textInput.value.trim(),
     n: rollState.notes.map((n) => [n.text, n.midi, snapDur(n.durFactor)]),
   });
@@ -505,11 +519,13 @@ setPlayLabel();
 updateMarker();
 updateDirtyUI();
 
-let ttsPromise = null;
-function loadTts() {
-  // first run downloads engine + model (~9 MB); later runs reuse the sessions
-  ttsPromise ??= KleinTTS.load((msg) => setStatus(msg, true));
-  return ttsPromise;
+const ttsPromises = {};
+function loadTts(synth = currentSelection().synth) {
+  // first run downloads engine + model; later runs reuse the sessions
+  ttsPromises[synth] ??= synth === "micro-voca"
+    ? MicroVocaTTS.load((msg) => setStatus(msg, true))
+    : KleinTTS.load((msg) => setStatus(msg, true));
+  return ttsPromises[synth];
 }
 
 function setStatus() {}
@@ -525,15 +541,16 @@ function setError(msg) {
 async function createNotes() {
   const text = textInput.value.trim();
   if (!text) { textInput.focus(); return null; }
-  const timingKey = `${VOICE}\n${text}`;
-  const tts = await loadTts();
+  const { synth, voice } = currentSelection();
+  const timingKey = `${synth}:${voice}\n${text}`;
+  const tts = await loadTts(synth);
   const entries = [];
   const chunkEntriesList = [];
   const chunkWordLists = [];
   for (const chunk of splitText(text)) {
     const { phonemes: ph, words } = await phonemizeWords(chunk, LANG);
     if (!ph.trim()) continue;
-    const chunkEntries = await tts.analyzePhonemes(ph, { voice: VOICE });
+    const chunkEntries = await tts.analyzePhonemes(ph, { voice });
     if (chunkEntries.length) {
       entries.push(...chunkEntries);
       chunkEntriesList.push(chunkEntries);
@@ -545,14 +562,14 @@ async function createNotes() {
   buildRoll(entries, timingKey, preserve, chunkEntriesList, chunkWordLists);
   if (playerKey && playerKey !== timingKey) clearPlayer(); // previous audio no longer matches the roll
   updateDirtyUI();
-  return { tts, voice: VOICE, text, timingKey };
+  return { tts, synth, voice, text, timingKey };
 }
 
 let createPromise = null;
 async function autoCreateNotes() {
   const text = textInput.value.trim();
   if (!text) return null;
-  const timingKey = `${VOICE}\n${text}`;
+  const timingKey = selectionKey(text);
   if (rollState?.key === timingKey) return null;
   if (createPromise) return createPromise;
   createPromise = (async () => {
@@ -581,12 +598,18 @@ textInput.addEventListener("keydown", (e) => {
 textInput.addEventListener("blur", () => {
   autoCreateNotes();
 });
+voiceSelect?.addEventListener("change", () => {
+  clearPlayer();
+  updateDirtyUI();
+  autoCreateNotes();
+});
 
 /** Render audio for the current text/voice/roll (creating notes first if stale). */
 async function generateAudio() {
   const text = textInput.value.trim();
   if (!text) { textInput.focus(); return false; }
-  const timingKey = `${VOICE}\n${text}`;
+  const { synth, voice } = currentSelection();
+  const timingKey = `${synth}:${voice}\n${text}`;
   if (createPromise) await createPromise;
   playToggle.disabled = true;
   stopSource(false);
@@ -594,7 +617,7 @@ async function generateAudio() {
   setDownloadEnabled(false);
   try {
     // notes first (creates them if the roll is stale/missing), then audio
-    const created = rollState?.key === timingKey ? await loadTts() : (await createNotes())?.tts;
+    const created = rollState?.key === timingKey ? await loadTts(synth) : (await createNotes())?.tts;
     if (!created) return false;
     const tts = created;
     let durFactors = null, f0Targets = null;
@@ -608,7 +631,7 @@ async function generateAudio() {
       }
     }
     const { audio, sampleRate, phonemes, alignment } = await tts.generate(text, {
-      voice: VOICE, durFactors, f0Targets, seed: 0,
+      voice, durFactors, f0Targets, seed: 0,
     });
     const ctx = ensureAudioContext();
     const buf = ctx.createBuffer(1, audio.length, sampleRate);
@@ -621,7 +644,7 @@ async function generateAudio() {
     revokeAudioUrl();
     lastAudioUrl = audioUrl;
     downloadEl.href = audioUrl;
-    downloadEl.download = `klein-${VOICE.toLowerCase()}.wav`;
+    downloadEl.download = `${synth}-${voice.toLowerCase()}.wav`;
     setDownloadEnabled(true);
     playerSamples = audio;
     playerKey = timingKey;
