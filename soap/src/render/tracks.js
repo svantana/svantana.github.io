@@ -61,7 +61,7 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
   const gridA = dimmed ? 0.5 : 1;
   ctx.globalAlpha = gridA;
   if (!dimmed) {
-    ctx.strokeStyle = CIRCLE;
+    ctx.strokeStyle = t.gridColor;
     ctx.lineWidth = cell * ROW_LINE_WIDTH;
     for (let y = 0; y < steps; y += 4) {
       ctx.beginPath();
@@ -80,7 +80,7 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
     }
   }
   for (let y = 0; y < steps; y++)
-    for (let x = 0; x < nc; x++) dot(ox + (off + x + 0.5) * cell, oy + (y + 0.5) * cell, r, CIRCLE);
+    for (let x = 0; x < nc; x++) dot(ox + (off + x + 0.5) * cell, oy + (y + 0.5) * cell, r, t.gridColor);
   const playRow = rowOf(t);
   ctx.globalAlpha = gridA;
   for (let x = 0; x < nc; x++) dot(ox + (off + x + 0.5) * cell, oy + (playRow + 0.5) * cell, r, erasing ? PLAYHEAD_ERASE : state.recording ? PLAYHEAD_RECORD : PLAYHEAD);
@@ -90,7 +90,7 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
     if (!h.rec || h.track !== t) continue;
     const s = Math.round(h.onset * p.rate) % steps;
     const l = Math.max(1, Math.min(steps - s, Math.round((performance.now() - h.t0) / 1000 * state.bpm / 60 * p.rate)));
-    capsule({ deg: h.deg, start: s, len: l }, BUFFER_ALPHA * gridA, t, ox, oy, cell, r);
+    capsule({ deg: h.deg, start: s, len: l }, BUFFER_ALPHA * gridA, t, ox, oy, cell, r, t.playingColor);
   }
   drawNotes(t.notes, gridA, t, ox, oy, cell, r, steps);
   const editing = state.playing && state.edit != null;
@@ -121,7 +121,7 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
   ctx.globalAlpha = state.mode === 1 ? 1 : INACTIVE_ALPHA;
   t.patterns.forEach((_, i) => {
     const px = ox + (off + i + 0.5) * cell;
-    if (i === t.pat) dot(px, py, r, CIRCLE);
+    if (i === t.pat) dot(px, py, r, t.gridColor);
     ctx.fillStyle = LABEL_COLOR;
     ctx.font = pf + 'px ' + FONT;
     ctx.fillText(String.fromCharCode(65 + i), px, py);

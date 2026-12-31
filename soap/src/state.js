@@ -31,10 +31,18 @@ export const state = {
   cur: 1
 };
 
+function tintTrack(t) {
+  t.gridColor = `color-mix(in oklab, #f4efe0 92%, ${t.color})`;
+  t.idleColor = `oklch(from ${t.color} calc(l * 0.55) calc(c * 1.1) h)`;
+  t.playingColor = `oklch(from ${t.color} calc(l * 0.4) calc(c * 1.1) h)`;
+}
+
 function applyTheme() {
   state.colors = palette(HARMONIES[state.harmony], state.hue);
   for (const t of state.tracks) {
-    if (!t.master) t.color = state.colors[t.colorIndex];
+    if (t.master) continue;
+    t.color = state.colors[t.colorIndex];
+    tintTrack(t);
   }
   document.documentElement.style.setProperty('--bg', state.colors[0]);
 }
@@ -75,6 +83,7 @@ export function newTrack() {
   const index = free < 0 ? (state.tracks.length - 1) % state.colors.length : free;
   const track = mkTrack(state.colors[index]);
   track.colorIndex = index;
+  tintTrack(track);
   state.tracks.push(track);
 }
 export const master = mkTrack(MASTER_COLOR);

@@ -3,11 +3,13 @@ import { ctx } from './canvas.js';
 import { colOf } from './geometry.js';
 import { cutBy } from '../pattern.js';
 
-export function capsule(n, alpha, t, ox, oy, cell, r) {
+import { noteColor } from './noteColor.js';
+
+export function capsule(n, alpha, t, ox, oy, cell, r, color = INK) {
   const x = ox + (colOf(t, n.deg) + 0.5) * cell;
   const y1 = oy + (n.start + 0.5) * cell, y2 = oy + (n.start + n.len - 0.5) * cell;
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = INK;
+  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(x, y1, r, Math.PI, 0);
   ctx.arc(x, y2, r, 0, Math.PI);
@@ -29,8 +31,9 @@ export function drawNotes(list, alpha, t, ox, oy, cell, r, steps = 16) {
     if (n.start >= steps) continue;
     const maxLen = Math.min(n.len, steps - n.start);
     const m = mono ? cutBy(list, n) : null;
-    if (!m || m.start >= n.start + maxLen) { capsule({ ...n, len: maxLen }, alpha, t, ox, oy, cell, r); continue; }
-    capsule({ deg: n.deg, start: n.start, len: m.start - n.start }, alpha, t, ox, oy, cell, r);
+    const color = noteColor(t, list, n, Math.min(n.start + maxLen, m?.start ?? steps));
+    if (!m || m.start >= n.start + maxLen) { capsule({ ...n, len: maxLen }, alpha, t, ox, oy, cell, r, color); continue; }
+    capsule({ deg: n.deg, start: n.start, len: m.start - n.start }, alpha, t, ox, oy, cell, r, color);
     const y = oy + m.start * cell;
     const x1 = ox + (colOf(t, n.deg) + 0.5) * cell, x2 = ox + (colOf(t, m.deg) + 0.5) * cell;
     ctx.globalAlpha = alpha;
