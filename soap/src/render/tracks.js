@@ -1,4 +1,4 @@
-import { CIRCLE, CIRCLE_RATIO, COMPACT, GRID_SIZE, LABEL_COLOR, LABEL_SIZE, FONT, BUFFER_ALPHA, PLAYHEAD, PLAYHEAD_ERASE, PLAYHEAD_RECORD, EDITHEAD, KEY_HIGHLIGHT, INK, ROW_LINE_WIDTH, METER_W, METER_H, INACTIVE_ALPHA, RATES } from '../config.js';
+import { CIRCLE, CIRCLE_RATIO, COMPACT, GRID_SIZE, LABEL_COLOR, LABEL_SIZE, FONT, BUFFER_ALPHA, PLAYHEAD, PLAYHEAD_ERASE, PLAYHEAD_RECORD, EDITHEAD, KEY_HIGHLIGHT, ROW_LINE_WIDTH, METER_W, METER_H, INACTIVE_ALPHA, RATES } from '../config.js';
 import { state } from '../state.js';
 import { home } from '../keyboard.js';
 import { ctx, view } from './canvas.js';
@@ -7,7 +7,7 @@ import { capsule, dot, drawNotes } from './glyphs.js';
 import { drawMeter, drawMaster, drawPicker, drawLabels, drawPatternProps, drawSliderPill } from './panels.js';
 import { drawGenie } from './genie.js';
 import { meter, patchControls } from '../engine.js';
-import { patternOf, rowOf } from '../pattern.js';
+import { endOf, localPos, patternOf, rowOf } from '../pattern.js';
 
 // Control overlay (shown while C is held): each control is a rounded
 // rectangle exactly covering a 1-wide, 4-high column of grid circles,
@@ -133,20 +133,70 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
   ctx.textBaseline = 'bottom';
   if (!state.genie) ctx.fillText(t.sound.name, x0 + w / 2, innerHeight - 8);
 }
+
+const envelopes = new WeakMap();
+
+function noteIntensity(note, active, now) {
+  let env = envelopes.get(note);
+  if (!env && !active) return 0;
+  if (!env || env.active !== active) {
+    env = { active, start: now, from: env?.value ?? 0 };
+    envelopes.set(note, env);
+  }
+  const t = Math.min(1, (now - env.start) / (active ? 20 : 180));
+  env.value = env.from + ((active ? 1 : 0) - env.from) * t;
+  if (!active && t === 1) envelopes.delete(note);
+  return env.value;
+}
+
 export function drawCompact(t, x0, oy, cell) {
-  const p = patternOf(t), steps = p.steps, px = x0 + (COMPACT - 16) / 2;
-  const cl = c => Math.max(0, Math.min(15, c));
-  for (const [list, a] of [[t.buffer, BUFFER_ALPHA], [t.notes, 1]]) {
-    ctx.globalAlpha = a;
-    ctx.fillStyle = INK;
+  const { steps, rate } = patternOf(t), pos = localPos(t), now = performance.now();
+  const head = oy + pos * cell;
+  const color = state.previewColors[t.colorIndex];
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.32;
+  for (let k = 0; k < steps; k += 4) {
+    ctx.fillRect(x0, oy + k * cell, 2.5, 1);
+  }
+
+  for (const [list, alpha] of [[t.buffer, BUFFER_ALPHA], [t.notes, 1]]) {
     for (const n of list) {
-      if (n.start >= steps) continue;
-      ctx.fillRect(px + cl(colOf(t, n.deg)), oy + n.start * cell, 2, Math.min(n.len, steps - n.start) * cell);
+      const end = Math.min(steps, endOf(list, n, t.sound.kind === 'mono'));
+      if (end <= n.start) continue;
+      const active = state.playing && pos >= n.start && pos < end;
+      const fade = noteIntensity(n, active, now);
+      const elapsed = (pos - n.start) * 60000 / (state.bpm * rate);
+      const pulse = active ? Math.exp(-elapsed / 85) : 0;
+      const col = Math.max(0, Math.min(15, colOf(t, n.deg)));
+      const cx = x0 + COMPACT / 2 + col - 7.5;
+      const short = end - n.start <= 1;
+      const h = (end - n.start) * cell;
+      const gap = short ? h / 4 : Math.min(1.5, h * 0.1);
+      const width = 3 + pulse * 1.25;
+      const top = oy + n.start * cell + gap;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.46;
+      ctx.beginPath();
+      ctx.roundRect(cx - width / 2, top, width, h - 2 * gap, width / 2);
+      ctx.fill();
+      if (!fade) continue;
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = state.activePreviewColors[t.colorIndex];
+      ctx.globalAlpha = alpha * fade;
+      const fill = active && !short ? Math.max(width, head - top) : h;
+      ctx.fillRect(cx - width / 2, top, width, fill);
+      ctx.restore();
+      if (active && head >= top && head <= top + h - 2 * gap) {
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(cx - width / 2 - 1, head - 0.9, width + 2, 1.8);
+      }
     }
   }
   ctx.globalAlpha = 1;
-  ctx.fillStyle = state.recording ? PLAYHEAD_RECORD : PLAYHEAD;
-  ctx.fillRect(px, oy + rowOf(t) * cell, 16, cell);
+  ctx.fillStyle = state.recording ? PLAYHEAD_RECORD : 'rgba(255,255,255,0.73)';
+  ctx.fillRect(x0, head - 0.5, COMPACT, 1);
 }
 export function draw() {
   const W = innerWidth, H = innerHeight;
@@ -154,6 +204,7 @@ export function draw() {
   const cw = Math.max(COMPACT, W - COMPACT * (state.tracks.length - 1));
   const S = Math.min(cw, H) * GRID_SIZE, cell = S / 16, r = cell * CIRCLE_RATIO, oy = (H - S) / 2;
   const erasing = (state.eHeld && state.meta) || state.bs;
+  const margin = 8;
   let x = 0;
   state.tracks.forEach((t, i) => {
     const w = i === state.cur ? cw : COMPACT;
@@ -161,20 +212,32 @@ export function draw() {
     ctx.beginPath();
     ctx.rect(x, 0, w, H);
     ctx.clip();
+    const folded = i !== state.cur;
+    const preview = folded && !t.master;
     ctx.fillStyle = t.color;
     ctx.fillRect(x, 0, w, H);
+    if (preview && !t.notes.length && !t.buffer.length) {
+      ctx.fillStyle = 'rgba(255,255,255,0.26)';
+      ctx.fillRect(x, 0, w, H);
+    }
+    if (i > 0) {
+      ctx.fillStyle = 'rgba(0,0,0,0.065)';
+      ctx.fillRect(x, 0, 1, H);
+    }
     if (t.master) {
       if (i === state.cur) drawMaster(x, w, oy, cell, r);
     } else if (i === state.cur) {
       if (!t.sound || t.picking) drawPicker(t, x, w, cell);
       else drawMain(t, x, w, oy, cell, r, erasing);
     } else if (t.sound) drawCompact(t, x, oy, cell);
-    ctx.fillStyle = LABEL_COLOR;
+    ctx.fillStyle = preview ? state.previewColors[t.colorIndex] : LABEL_COLOR;
     ctx.font = cell * LABEL_SIZE + 'px ' + FONT;
-    ctx.textAlign = 'left';
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.globalAlpha = state.mode === 0 ? 1 : INACTIVE_ALPHA;
-    ctx.fillText(String(i), x + 6, 6);
+    ctx.globalAlpha = state.mode === 0 ? 1 : preview ? 0.62 + 0.32 * (t.level || 0) : INACTIVE_ALPHA;
+    const label = String(i);
+    const top = margin + ctx.measureText(label).actualBoundingBoxAscent;
+    ctx.fillText(label, x + COMPACT / 2, top);
     ctx.globalAlpha = 1;
     drawMeter(x + w - 6 - METER_W, H - 6 - METER_H, t.master ? meter.level : t.level || 0);
     ctx.restore();
