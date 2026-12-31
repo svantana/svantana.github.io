@@ -1,6 +1,7 @@
 import { CIRCLE, CIRCLE_RATIO, COMPACT, GRID_SIZE, LABEL_COLOR, LABEL_SIZE, FONT, BUFFER_ALPHA, PLAYHEAD, PLAYHEAD_ERASE, PLAYHEAD_RECORD, EDITHEAD, KEY_HIGHLIGHT, INK, ROW_LINE_WIDTH, METER_W, METER_H, INACTIVE_ALPHA, RATES } from '../config.js';
 import { state } from '../state.js';
 import { home } from '../keyboard.js';
+import { expansion, reveal, unfoldingNotes } from './transition.js';
 import { ctx, view } from './canvas.js';
 import { colOf } from './geometry.js';
 import { capsule, dot, drawNotes } from './glyphs.js';
@@ -51,14 +52,14 @@ function drawPatternPropSlider(t, p, ox, oy, cell, steps, off, nc, x0, w, r) {
     Math.max(0, Math.min(1, norm)), true, cell);
 }
 
-export function drawMain(t, x0, w, oy, cell, r, erasing) {
+export function drawMain(t, x0, w, oy, cell, r, erasing, progress) {
   const p = patternOf(t), steps = p.steps;
   const S = cell * 16, ox = x0 + (w - S) / 2;
   const nc = t.sound.kind === 'kit' ? t.sound.n : home.length, off = (16 - nc) / 2;
   // Dimmed grid: pattern-property focus or the control overlay — one flag
   // drives both the alpha and the suppression of the row/root lines.
   const dimmed = state.patProp >= 0 || state.ctrlOverlay;
-  const gridA = dimmed ? 0.5 : 1;
+  const gridA = (dimmed ? 0.5 : 1) * reveal(progress, 0.36, 0.9);
   ctx.globalAlpha = gridA;
   if (!dimmed) {
     ctx.strokeStyle = CIRCLE;
@@ -83,6 +84,10 @@ export function drawMain(t, x0, w, oy, cell, r, erasing) {
     for (let x = 0; x < nc; x++) dot(ox + (off + x + 0.5) * cell, oy + (y + 0.5) * cell, r, CIRCLE);
   const playRow = rowOf(t);
   ctx.globalAlpha = gridA;
+  if (progress < 0.92) {
+    unfoldingNotes(t, x0 + w / 2, oy, cell, r, progress / 0.92);
+    return;
+  }
   for (let x = 0; x < nc; x++) dot(ox + (off + x + 0.5) * cell, oy + (playRow + 0.5) * cell, r, erasing ? PLAYHEAD_ERASE : state.recording ? PLAYHEAD_RECORD : PLAYHEAD);
   drawNotes(t.buffer, BUFFER_ALPHA * gridA, t, ox, oy, cell, r, steps);
   for (const k in state.held) {
@@ -148,15 +153,28 @@ export function drawCompact(t, x0, oy, cell) {
   ctx.fillStyle = state.recording ? PLAYHEAD_RECORD : PLAYHEAD;
   ctx.fillRect(px, oy + rowOf(t) * cell, 16, cell);
 }
+function fadeSurface(t, x, w, height, progress, start = 0.25) {
+  if (progress >= 1) return;
+  ctx.fillStyle = t.color;
+  ctx.globalAlpha = 1 - reveal(progress, start, 1);
+  ctx.fillRect(x, 0, w, height);
+  ctx.globalAlpha = 1;
+}
+
 export function draw() {
   const W = innerWidth, H = innerHeight;
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   const cw = Math.max(COMPACT, W - COMPACT * (state.tracks.length - 1));
+  const shares = expansion(state.tracks, state.cur, performance.now(), cw - COMPACT);
+  let boundary = 0;
   const S = Math.min(cw, H) * GRID_SIZE, cell = S / 16, r = cell * CIRCLE_RATIO, oy = (H - S) / 2;
   const erasing = (state.eHeld && state.meta) || state.bs;
   let x = 0;
   state.tracks.forEach((t, i) => {
-    const w = i === state.cur ? cw : COMPACT;
+    boundary += COMPACT + shares[i] * (cw - COMPACT);
+    const w = Math.round(boundary) - x;
+    const left = x + (w - cw) / 2;
+    const progress = Math.max(0, Math.min(1, shares[i]));
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, 0, w, H);
@@ -164,10 +182,27 @@ export function draw() {
     ctx.fillStyle = t.color;
     ctx.fillRect(x, 0, w, H);
     if (t.master) {
-      if (i === state.cur) drawMaster(x, w, oy, cell, r);
-    } else if (i === state.cur) {
-      if (!t.sound || t.picking) drawPicker(t, x, w, cell);
-      else drawMain(t, x, w, oy, cell, r, erasing);
+      if (progress > 0) {
+        drawMaster(left, cw, oy, cell, r);
+        fadeSurface(t, x, w, H, progress);
+      }
+    } else if (progress > 0) {
+      if (!t.sound || t.picking) {
+        drawPicker(t, left, cw, cell);
+        fadeSurface(t, x, w, H, progress);
+      } else {
+        drawMain(t, left, cw, oy, cell, r, erasing, progress);
+        if (progress < 1) {
+          const columns = t.sound.kind === 'kit' ? t.sound.n : home.length;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, 0, w, H);
+          ctx.rect(x + (w - columns * cell) / 2, oy, columns * cell, S);
+          ctx.clip('evenodd');
+          fadeSurface(t, x, w, H, progress, 0.92);
+          ctx.restore();
+        }
+      }
     } else if (t.sound) drawCompact(t, x, oy, cell);
     ctx.fillStyle = LABEL_COLOR;
     ctx.font = cell * LABEL_SIZE + 'px ' + FONT;
