@@ -1,7 +1,8 @@
-import { INK, CONNECTOR_WIDTH, FILLET_RADIUS, OUTER_RADIUS } from '../config.js';
+import { INK, CONNECTOR_WIDTH } from '../config.js';
 import { ctx } from './canvas.js';
 import { colOf } from './geometry.js';
-import { cutBy } from '../pattern.js';
+import { state } from '../state.js';
+import { cutBy, localPos } from '../pattern.js';
 
 export function capsule(n, alpha, t, ox, oy, cell, r) {
   const x = ox + (colOf(t, n.deg) + 0.5) * cell;
@@ -9,9 +10,13 @@ export function capsule(n, alpha, t, ox, oy, cell, r) {
   ctx.globalAlpha = alpha;
   ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.arc(x, y1, r, Math.PI, 0);
-  ctx.arc(x, y2, r, 0, Math.PI);
-  ctx.closePath();
+  const link = r * (2 + (CONNECTOR_WIDTH - 2) * (n.openness ?? 1));
+  if (n.len > 1) ctx.rect(x - link / 2, y1, link, y2 - y1);
+  for (let i = 0; i < n.len; i++) {
+    const y = y1 + i * cell;
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
   ctx.fill();
   ctx.globalAlpha = 1;
 }
@@ -21,9 +26,13 @@ export function dot(x, y, r, fill) {
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
 }
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 // Notes of a list; on mono tracks a cut-off note ends where the note that cuts it begins,
 // joined to it by a horizontal bar on the boundary between the two rows
 export function drawNotes(list, alpha, t, ox, oy, cell, r, steps = 16) {
+  const pos = state.playing && list === t.notes && !reducedMotion.matches ? localPos(t) : -1;
+  let marker;
   const mono = t.sound && t.sound.kind === 'mono';
   for (const n of list) {
     if (n.start >= steps) continue;
@@ -34,49 +43,35 @@ export function drawNotes(list, alpha, t, ox, oy, cell, r, steps = 16) {
     const y = oy + m.start * cell;
     const x1 = ox + (colOf(t, n.deg) + 0.5) * cell, x2 = ox + (colOf(t, m.deg) + 0.5) * cell;
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = INK;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1;
-    const paint = () => { ctx.fill(); ctx.stroke(); }; // the hairline stroke closes seams between the pieces
-    ctx.beginPath();
-    const th = r * CONNECTOR_WIDTH;
-    ctx.rect(Math.min(x1, x2), y - th / 2, Math.abs(x2 - x1), th);
-    paint();
-    // concave arcs that blend the bar into the end of the first note and the start of the second
-    const s = Math.sign(x2 - x1) || 1, R = r * FILLET_RADIUS, h = th / 2;
-    const yA = oy + (m.start - 0.5) * cell, yB = oy + (m.start + 0.5) * cell;
-    const dx = Math.sqrt((r + R) ** 2 - (y - h - R - yA) ** 2);
-    const fillet = (px, py, cx, cy, baseY) => {
-      const a0 = Math.atan2(py - cy, px - cx);
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(cx + R * Math.cos(a0), cy + R * Math.sin(a0));
-      ctx.arc(cx, cy, R, a0, baseY < cy ? -Math.PI / 2 : Math.PI / 2, s > 0);
-      ctx.lineTo(px, baseY);
-      ctx.closePath();
-      paint();
-    };
-    fillet(x1, yA, x1 + s * dx, y - h - R, y - h);
-    fillet(x2, yB, x2 - s * dx, y + h + R, y + h);
-    // outer arcs: the first note's outer edge keeps going and rounds into the underside of the bar,
-    // and the top of the bar rounds into the second note's outer edge
-    const ro = Math.min(r, r * OUTER_RADIUS), xo1 = x1 - s * r, xo2 = x2 + s * r;
-    ctx.beginPath();
-    ctx.moveTo(xo1, yA);
-    ctx.lineTo(xo1, y + h - ro);
-    ctx.arc(xo1 + s * ro, y + h - ro, ro, s > 0 ? Math.PI : 0, Math.PI / 2, s > 0);
-    ctx.lineTo(x1, y + h);
-    ctx.lineTo(x1, yA);
-    ctx.closePath();
-    paint();
-    ctx.beginPath();
-    ctx.moveTo(xo2, yB);
-    ctx.lineTo(xo2, y - h + ro);
-    ctx.arc(xo2 - s * ro, y - h + ro, ro, s > 0 ? 0 : Math.PI, -Math.PI / 2, s > 0);
-    ctx.lineTo(x2, y - h);
-    ctx.lineTo(x2, yB);
-    ctx.closePath();
-    paint();
+    ctx.strokeStyle = ctx.fillStyle;
+    const half = cell / 2;
+    const bend = Math.min(r * 0.78, Math.abs(x2 - x1) / 2);
+    ctx.lineWidth = r * CONNECTOR_WIDTH;
+    const path = new Path2D();
+    path.moveTo(x1, y - half);
+    if (bend) {
+      path.arcTo(x1, y, x2, y, bend);
+      path.arcTo(x2, y, x2, y + half, bend);
+    }
+    path.lineTo(x2, y + half);
+    ctx.stroke(path);
     ctx.globalAlpha = 1;
+    const phase = pos - m.start;
+    if (phase >= 0 && phase < 1) {
+      const length = cell + Math.abs(x2 - x1) + (Math.PI - 4) * bend;
+      marker = { phase, length, path };
+    }
+  }
+  if (marker) {
+    const { phase, length, path } = marker;
+    ctx.save();
+    ctx.strokeStyle = '#fff';
+    ctx.globalAlpha = alpha * Math.sin(Math.PI * phase);
+    ctx.lineWidth = r * 0.32;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([0.01, length + 1]);
+    ctx.lineDashOffset = -phase * length;
+    ctx.stroke(path);
+    ctx.restore();
   }
 }
