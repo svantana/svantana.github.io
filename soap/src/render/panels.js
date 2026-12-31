@@ -1,18 +1,18 @@
-import { CIRCLE, CIRCLE_RATIO, LABEL_COLOR, LABEL_SIZE, FONT, INACTIVE_ALPHA, KINDS, PRESETS, METER_W, METER_H, INK, rateLabel } from '../config.js';
+import { CIRCLE, CIRCLE_RATIO, LABEL_COLOR, LABEL_SIZE, FONT, INACTIVE_ALPHA, KINDS, PRESETS, METER_W, INK, rateLabel } from '../config.js';
 import { state, PROPS } from '../state.js';
 import { home } from '../keyboard.js';
 import { ctx } from './canvas.js';
 import { dot } from './glyphs.js';
 
-export function drawMeter(x, y, lv) {
+export function drawMeter(x, y, lv, track, height) {
   ctx.beginPath();
-  ctx.roundRect(x, y, METER_W, METER_H, METER_W / 2);
-  ctx.fillStyle = CIRCLE;
+  ctx.roundRect(x, y, METER_W, height, METER_W / 2);
+  ctx.fillStyle = track.master ? 'oklch(78% 0 0)' : state.meters.empty[track.colorIndex];
   ctx.fill();
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = INK;
-  ctx.fillRect(x, y + METER_H * (1 - lv), METER_W, METER_H * lv);
+  ctx.fillStyle = track.master ? 'oklch(61% 0 0)' : state.meters.active[track.colorIndex];
+  ctx.fillRect(x, y + height * (1 - lv), METER_W, height * lv);
   ctx.restore();
 }
 // One vertical slider pill: exactly covers its rectangle (1 grid column

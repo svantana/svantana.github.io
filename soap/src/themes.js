@@ -7,10 +7,17 @@ const harmonies = {
 };
 export const HARMONIES = Object.keys(harmonies);
 
-export function palette(harmony, hue) {
+export function palette(harmony, hue, brightness = 1, saturation = 1) {
   const offsets = harmonies[harmony];
   return lightness.map((l, i) => {
     const chroma = harmony === 'monochrome' ? 0.06 + i * 0.012 : 0.13;
-    return `oklch(${l}% ${chroma} ${hue + offsets[i % offsets.length]})`;
+    return `oklch(${l * brightness}% ${chroma * saturation} ${hue + offsets[i % offsets.length]})`;
   });
+}
+
+export function meterPalette(harmony, hue) {
+  return {
+    empty: palette(harmony, hue, 0.9),
+    active: palette(harmony, hue, 0.7, 1.1)
+  };
 }
