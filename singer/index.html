@@ -22,6 +22,25 @@
 
       <div class="player-row">
         <button type="button" id="play-toggle" class="icon-btn" aria-label="Play" title="Play"></button>
+        <button type="button" id="loop-toggle" class="icon-btn loop-toggle" aria-label="Loop playback" aria-pressed="false" title="Loop playback">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M17 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 11v-1a4 4 0 0 1 4-4h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M7 22l-4-4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M21 13v1a4 4 0 0 1-4 4H3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <label class="bpm-control" title="Tempo (BPM)">
+          <input type="number" id="bpm-input" class="bpm-input" min="40" max="240" step="1" value="120" aria-label="Tempo (BPM)">
+          <span class="bpm-unit">BPM</span>
+        </label>
+        <button type="button" id="metronome-toggle" class="icon-btn metronome-toggle" aria-label="Metronome click" aria-pressed="false" title="Metronome click">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 3L6 20h12L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 15l5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="12" cy="15.5" r="1.4" fill="currentColor"/>
+          </svg>
+        </button>
         <a id="download" class="icon-btn is-disabled" href="#" download="klein-sarah.wav" aria-label="Download WAV" aria-disabled="true" title="Download WAV">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>

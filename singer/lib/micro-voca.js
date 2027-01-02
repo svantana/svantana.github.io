@@ -231,9 +231,9 @@ export class MicroVocaTTS {
     });
   }
 
-  async _synthesizeChunk(phonemes, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, pitchShift = 0.0, pitchRange = 1.0 } = {}) {
+  async _synthesizeChunk(phonemes, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, tokenItems = null, pitchShift = 0.0, pitchRange = 1.0 } = {}) {
     const ort = this.ort;
-    const items = this.tokenize(phonemes);
+    const items = tokenItems ?? this.tokenize(phonemes);
     const e = await this._runEncoder(items, { voice, speed });
     if (!e) return { audio: new Float32Array(0), timing: { bosFrames: 0, totalFrames: 0, phonemeFrames: [] } };
     const { enc, tokensT, voiceT, n } = e;
@@ -321,7 +321,7 @@ export class MicroVocaTTS {
     };
   }
 
-  async generate(text, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, onProgress } = {}) {
+  async generate(text, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, breakBefore = null, onProgress } = {}) {
     voice ??= this.voices[0];
     const chunks = splitText(String(text ?? ""), MAX_CHARS);
     if (!chunks.length) throw new Error("no text");
@@ -335,18 +335,27 @@ export class MicroVocaTTS {
       if (!ph.trim()) continue;
       ps.push(ph);
       onProgress?.({ stage: "synthesize", chunk: i + 1, chunks: chunks.length });
-      const count = this.tokenize(ph).length;
-      const sliceFrom = (arr) => arr ? arr.slice(factorOffset, factorOffset + count) : null;
-      const chunkDur = sliceFrom(durFactors);
-      const chunkF0 = sliceFrom(f0Factors);
-      const chunkTgt = sliceFrom(f0Targets);
+      const allItems = this.tokenize(ph);
+      const count = allItems.length;
+      const cuts = [0];
+      if (breakBefore?.size) {
+        for (let j = 1; j < count; j++) {
+          if (breakBefore.has(factorOffset + j)) cuts.push(j);
+        }
+      }
+      cuts.push(count);
+      for (let s = 0; s < cuts.length - 1; s++) {
+        const a = cuts[s], b = cuts[s + 1];
+        const sliceFrom = (arr) => arr ? arr.slice(factorOffset + a, factorOffset + b) : null;
+        const { audio: chunkAudio, timing } = await this._synthesizeChunk(ph, {
+          voice, speed, f0Scale,
+          tokenItems: allItems.slice(a, b),
+          durFactors: sliceFrom(durFactors), f0Factors: sliceFrom(f0Factors), f0Targets: sliceFrom(f0Targets),
+        });
+        parts.push(chunkAudio);
+        chunkTimings.push(timing);
+      }
       factorOffset += count;
-      const { audio: chunkAudio, timing } = await this._synthesizeChunk(ph, {
-        voice, speed, f0Scale,
-        durFactors: chunkDur, f0Factors: chunkF0, f0Targets: chunkTgt,
-      });
-      parts.push(chunkAudio);
-      chunkTimings.push(timing);
     }
     if (!parts.length) throw new Error("that text produced no phonemes the model can speak");
     const pause = Math.round(PAUSE_SECONDS * this.sampleRate);

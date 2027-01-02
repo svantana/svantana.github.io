@@ -100,12 +100,16 @@ const VOWEL_CHARS = new Set("AIOQWYaiuæɑɒɔəɛɜɪʊʌᵻɐᵊeyøœ"); // i
 const STRESS_CHARS = new Set(["ˈ", "ˌ"]);
 export function syllabify(entries) {
   const out = [];
-  const push = (start, end) => {
+  const push = (start, end, vowelIdx = start) => {
     if (end <= start) return;
     const slice = entries.slice(start, end);
+    const vowelStart = vowelIdx >= start && vowelIdx < end ? vowelIdx : start;
+    const onsetMs = entries.slice(start, vowelStart).reduce((a, e) => a + e.ms, 0);
     const voiced = slice.map((e) => e.f0Hz || 0).filter((v) => v > 0).sort((a, b) => a - b);
     out.push({
       start, end,
+      vowelStart,
+      onsetMs,
       text: slice.map((e) => e.char).join(""),
       ms: slice.reduce((a, e) => a + e.ms, 0),
       f0Hz: voiced.length ? voiced[Math.floor(voiced.length / 2)] : 0,
@@ -132,14 +136,14 @@ export function syllabify(entries) {
     if (!nuclei.length) { push(i, groupEnd); i = groupEnd; continue; }
     let syllStart = i;
     for (let nIdx = 0; nIdx < nuclei.length; nIdx++) {
-      if (nIdx === nuclei.length - 1) { push(syllStart, groupEnd); break; }
-      const [, nEnd] = nuclei[nIdx];
+      const [nStart, nEnd] = nuclei[nIdx];
+      if (nIdx === nuclei.length - 1) { push(syllStart, groupEnd, nStart); break; }
       const [nextStart] = nuclei[nIdx + 1];
       // consonants strictly between nuclei (stress marks belong to the next syllable)
       const cons = [];
       for (let k = nEnd; k < nextStart; k++) if (!STRESS_CHARS.has(entries[k].char)) cons.push(k);
       const boundary = cons.length ? cons[cons.length - 1] : nextStart;
-      push(syllStart, boundary);
+      push(syllStart, boundary, nStart);
       syllStart = boundary;
     }
     i = groupEnd;
@@ -345,9 +349,9 @@ export class KleinTTS {
    * Returns null for empty phonemes, else {ids, styleT, reps, framePhoneme, F, d}
    * where framePhoneme[f] is the phoneme index (boundary frames: -1) owning frame f.
    */
-  async _encodeExpanded(phonemes, { voice, speed = 1.0, durFactors = null } = {}) {
+  async _encodeExpanded(phonemes, { voice, speed = 1.0, durFactors = null, tokenIds = null } = {}) {
     const ort = this.ort;
-    const ids = this.tokenize(phonemes).slice(0, MAX_TOKENS);
+    const ids = (tokenIds ?? this.tokenize(phonemes)).slice(0, MAX_TOKENS);
     if (!ids.length) return null;
     const style = this.style(voice ?? this.voices[0]);
     const n = ids.length + 2;
@@ -398,9 +402,9 @@ export class KleinTTS {
   }
 
   /** One chunk -> {audio, timing:{bosFrames,totalFrames,phonemeFrames}} (edited frame counts). */
-  async _synthesizeChunk(phonemes, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, seed = 0 } = {}) {
+  async _synthesizeChunk(phonemes, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, tokenIds = null, seed = 0 } = {}) {
     const ort = this.ort;
-    const encd = await this._encodeExpanded(phonemes, { voice, speed, durFactors });
+    const encd = await this._encodeExpanded(phonemes, { voice, speed, durFactors, tokenIds });
     if (!encd) return { audio: new Float32Array(0), timing: { bosFrames: 0, totalFrames: 0, phonemeFrames: [] } };
     const { styleT, frames, framePhoneme, F } = encd;
     const T = F * this.info.hop;
@@ -508,7 +512,7 @@ export class KleinTTS {
    * locates each chunk's phonemes in the concatenated audio: {sampleRate,
    * pauseSamples, chunks:[{startSample, bosSamples, phonemeSamples[]}]}.
    */
-  async generate(text, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, seed = 0, onProgress } = {}) {
+  async generate(text, { voice, speed = 1.0, f0Scale = 1.0, f0Factors = null, f0Targets = null, durFactors = null, breakBefore = null, seed = 0, onProgress } = {}) {
     voice ??= this.voices[0];
     const lang = this.voiceLanguage(voice);
     const chunks = splitText(String(text ?? ""));
@@ -523,16 +527,27 @@ export class KleinTTS {
       if (!ph.trim()) continue;
       ps.push(ph);
       onProgress?.({ stage: "synthesize", chunk: i + 1, chunks: chunks.length });
-      const count = this.tokenize(ph).length;
-      const sliceFrom = (arr) => arr ? arr.slice(factorOffset, factorOffset + count) : null;
-      const chunkDur = sliceFrom(durFactors), chunkF0 = sliceFrom(f0Factors), chunkTgt = sliceFrom(f0Targets);
+      const allIds = this.tokenize(ph);
+      const count = allIds.length;
+      const cuts = [0];
+      if (breakBefore?.size) {
+        for (let j = 1; j < count; j++) {
+          if (breakBefore.has(factorOffset + j)) cuts.push(j);
+        }
+      }
+      cuts.push(count);
+      for (let s = 0; s < cuts.length - 1; s++) {
+        const a = cuts[s], b = cuts[s + 1];
+        const sliceFrom = (arr) => arr ? arr.slice(factorOffset + a, factorOffset + b) : null;
+        const { audio: chunkAudio, timing } = await this._synthesizeChunk(ph, {
+          voice, speed, f0Scale, seed: seed + i + s,
+          tokenIds: allIds.slice(a, b),
+          durFactors: sliceFrom(durFactors), f0Factors: sliceFrom(f0Factors), f0Targets: sliceFrom(f0Targets),
+        });
+        parts.push(chunkAudio);
+        chunkTimings.push(timing);
+      }
       factorOffset += count;
-      const { audio: chunkAudio, timing } = await this._synthesizeChunk(ph, {
-        voice, speed, f0Scale, seed: seed + i,
-        durFactors: chunkDur, f0Factors: chunkF0, f0Targets: chunkTgt,
-      });
-      parts.push(chunkAudio);
-      chunkTimings.push(timing);
     }
     if (!parts.length) throw new Error("that text produced no phonemes the model can speak");
     const pause = Math.round(PAUSE_SECONDS * this.sampleRate);

@@ -57,25 +57,60 @@ button:disabled { opacity: .45; cursor: wait; }
   position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
   background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.7); pointer-events: none;
 }
-.player-row { display: flex; align-items: center; gap: 12px; }
+.player-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bpm-control {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 34px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2);
+}
+.bpm-control:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bpm-input {
+  width: 44px; padding: 0; border: 0; background: transparent; color: var(--text);
+  font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: right;
+  -moz-appearance: textfield;
+}
+.bpm-input:focus { outline: none; }
+.bpm-input::-webkit-inner-spin-button,
+.bpm-input::-webkit-outer-spin-button { opacity: .5; }
+.bpm-unit {
+  font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted); letter-spacing: .5px; user-select: none;
+}
+.metronome-toggle,
+.loop-toggle {
+  background: transparent; color: var(--muted); border: 1px solid var(--line);
+}
+.metronome-toggle.is-active,
+.loop-toggle.is-active {
+  background: var(--accent); color: #17200d; border-color: var(--accent);
+}
 .voice-select { width: auto; height: 34px; padding: 0 10px; font-size: 13px; }
 .player-audio { display: none; }
+.roll-row-black {
+  position: absolute; left: 0; right: 0; pointer-events: none;
+  background: rgba(0, 0, 0, .24);
+}
 .roll-note {
   position: absolute; border: 1px solid rgba(0,0,0,.55); border-radius: 2px;
   background: var(--accent); color: #17200d; cursor: grab; overflow: hidden;
-  min-width: 18px; min-height: 16px; opacity: .78;
+  min-width: 4px; min-height: 16px; opacity: .78;
 }
 .roll-note:active { cursor: grabbing; }
 .roll-octave {
   position: absolute; left: 4px; pointer-events: none;
   font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: #ffffff55;
 }
+.roll-bar-label {
+  position: absolute; top: 2px; padding-left: 4px; pointer-events: none;
+  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: #ffffff44;
+}
 .roll-note.selected { outline: 2px solid #fff; outline-offset: -2px; z-index: 1; opacity: 1; }
 .roll-label {
   font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace;
   padding: 2px 4px; white-space: nowrap; pointer-events: none;
 }
-.roll-resize { position: absolute; right: 0; top: 0; width: 10px; height: 100%; cursor: ew-resize; }
+.roll-resize { position: absolute; right: 0; top: 0; width: min(8px, 35%); height: 100%; cursor: ew-resize; }
 .note-pitch-tip {
   position: absolute; z-index: 3; pointer-events: none;
   transform: translate(-50%, -100%); margin-top: -4px;
